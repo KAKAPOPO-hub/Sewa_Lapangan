@@ -77,7 +77,6 @@ export const authorizeRoles = (...allowedRoles: AuthTokenPayload["role"][]) => {
         message: "Akses ditolak: role tidak memiliki izin",
       });
     }
-
     return next();
   };
 };

@@ -56,11 +56,11 @@ export class AuthController {
 
   login = async (req: AuthRequest, res: Response) => {
     try {
-      // 1. VALIDATION
+      
       const validatedData = loginSchema.parse(req.body);
       const { email, password } = validatedData;
 
-      // 2. FIND USER BY EMAIL
+   
       const user = await db.query.usersTable.findFirst({
         where: eq(usersTable.email, email),
       });
@@ -72,7 +72,6 @@ export class AuthController {
         });
       }
 
-      // 3. CHECK PASSWORD
       const isPasswordValid = await bcrypt.compare(password, user.password);
 
       if (!isPasswordValid) {
@@ -158,5 +157,4 @@ const authController = new AuthController();
 export const register = authController.register;
 export const login = authController.login;
 export const getMe = authController.getMe;
-
 export default authController;
