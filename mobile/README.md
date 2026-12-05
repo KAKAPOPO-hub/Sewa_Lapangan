@@ -1,17 +1,28 @@
-# mobile
+# Lapangan Mobile
 
-A new Flutter project.
+## Menjalankan aplikasi dan API lokal
 
-## Getting Started
+Jalankan backend di terminal pertama:
 
-This project is a starting point for a Flutter application.
+```powershell
+cd ..\Server
+npm run dev
+```
 
-A few resources to get you started if this is your first Flutter project:
+Jalankan aplikasi pada Android Emulator di terminal kedua:
 
-- [Learn Flutter](https://docs.flutter.dev/get-started/learn-flutter)
-- [Write your first Flutter app](https://docs.flutter.dev/get-started/codelab)
-- [Flutter learning resources](https://docs.flutter.dev/reference/learning-resources)
+```powershell
+cd mobile
+flutter pub get
+flutter run --dart-define=API_BASE_URL=http://10.0.2.2:3000/api
+```
 
-For help getting started with Flutter development, view the
-[online documentation](https://docs.flutter.dev/), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+`10.0.2.2` adalah alamat host komputer dari Android Emulator. Untuk perangkat
+fisik, ganti dengan alamat IP komputer pada jaringan lokal. Untuk iOS Simulator,
+gunakan URL HTTPS atau konfigurasi pengecualian ATS khusus lingkungan lokal.
+
+Login dan registrasi menggunakan `/api/auth/login` dan `/api/auth/register`.
+JWT dan data user disimpan di SharedPreferences, lalu dihapus saat logout.
+SharedPreferences tidak mengenkripsi token; gunakan secure storage untuk
+deployment produksi. Tombol Google dan X saat ini hanya tampilan; OAuth perlu
+konfigurasi provider dan backend tersendiri.
