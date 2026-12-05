@@ -1,10 +1,13 @@
 import 'dart:convert';
-import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kIsWeb, TargetPlatform, visibleForTesting;
+
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
+import 'package:mime/mime.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
+  static const String _baseUrl = 'https://5rtjfbbz-5000.asse.devtunnels.ms/api';
   static const String _tokenKey = 'token';
   static const String _userKey = 'user';
   static const Set<String> _supportedRoles = {
@@ -14,21 +17,6 @@ class ApiService {
     'admin',
   };
   static http.Client _client = http.Client();
-
-  static String get _baseUrl {
-    const configuredUrl = String.fromEnvironment('API_BASE_URL');
-    if (configuredUrl.isNotEmpty) {
-      return configuredUrl.endsWith('/') ? configuredUrl : '$configuredUrl/';
-    }
-    if (kIsWeb) return 'http://127.0.0.1:5000/';
-
-    switch (defaultTargetPlatform) {
-      case TargetPlatform.android:
-        return 'http://10.0.2.2:5000/';
-      default:
-        return 'http://127.0.0.1:5000/';
-    }
-  }
 
   @visibleForTesting
   static set clientForTesting(http.Client client) {
@@ -56,10 +44,12 @@ class ApiService {
     final prefs = await SharedPreferences.getInstance();
     final value = prefs.getString(_userKey);
     if (value == null) return null;
+
     final decoded = jsonDecode(value);
-    return decoded is Map<String, dynamic>
-        ? decoded
-        : Map<String, dynamic>.from(decoded as Map);
+    if (decoded is! Map) {
+      throw const FormatException('Data user tersimpan tidak valid');
+    }
+    return Map<String, dynamic>.from(decoded);
   }
 
   static Future<void> logout() async {
@@ -68,22 +58,59 @@ class ApiService {
     await prefs.remove(_userKey);
   }
 
+  static Future<Map<String, String>> _headers() async {
+    final token = await getToken();
+    return {
+      'Content-Type': 'application/json',
+      'Accept': 'application/json',
+      if (token != null) 'Authorization': 'Bearer $token',
+    };
+  }
+
+  static dynamic _handleResponse(http.Response response) {
+    dynamic body;
+    if (response.body.isNotEmpty) {
+      body = jsonDecode(response.body);
+    }
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return body;
+    }
+    final message = body is Map ? body['message'] : null;
+    throw Exception(message ?? 'Terjadi kesalahan');
+  }
+
+  static Uri _uri(String endpoint) {
+    final baseUrl = _baseUrl.endsWith('/') ? _baseUrl : '$_baseUrl/';
+    var path = endpoint.startsWith('/') ? endpoint.substring(1) : endpoint;
+    if (path.startsWith('api/')) {
+      path = path.substring('api/'.length);
+    }
+    return Uri.parse(baseUrl).resolve(path);
+  }
+
+  static Map<String, dynamic> _responseData(dynamic response, String action) {
+    if (response is! Map<String, dynamic> || response['success'] != true) {
+      final message = response is Map ? response['message'] : null;
+      throw Exception(message is String ? message : '$action gagal');
+    }
+    return response;
+  }
+
   static Future<void> register({
     required String username,
     required String email,
     required String password,
   }) async {
-    final response = await post('/api/auth/register', {
-      'username': username,
-      'email': email,
-      'password': password,
-    });
-
-    if (response is! Map<String, dynamic> || response['success'] != true) {
-      final message = response is Map<String, dynamic>
-          ? response['message']
-          : null;
-      throw Exception(message is String ? message : 'Pendaftaran gagal');
+    final response = _responseData(
+      await post('/auth/register', {
+        'username': username,
+        'email': email,
+        'password': password,
+      }),
+      'Pendaftaran',
+    );
+    if (response['data'] is! Map) {
+      throw const FormatException('Data pendaftaran tidak valid');
     }
   }
 
@@ -91,36 +118,24 @@ class ApiService {
     required String email,
     required String password,
   }) async {
-    final response = await post('/api/auth/login', {
-      'email': email,
-      'password': password,
-    });
-
-    if (response is! Map<String, dynamic>) {
-      throw const FormatException('Respons login tidak valid');
-    }
-
-    if (response['success'] != true) {
-      final message = response['message'];
-      throw Exception(message is String ? message : 'Login gagal');
-    }
-
+    final response = _responseData(
+      await post('/auth/login', {'email': email, 'password': password}),
+      'Login',
+    );
     final data = response['data'];
-    if (data is! Map<String, dynamic>) {
+    if (data is! Map) {
       throw const FormatException('Data login tidak valid');
     }
 
     final token = data['token'];
-    if (token is! String || token.isEmpty) {
-      throw const FormatException('Token login tidak ditemukan');
+    final user = data['user'];
+    if (token is! String || token.isEmpty || user is! Map) {
+      throw const FormatException('Data sesi login tidak valid');
     }
 
-    final user = data['user'];
-    if (user is! Map || user['role'] is! String) {
-      throw const FormatException('Data user login tidak valid');
-    }
     final userData = Map<String, dynamic>.from(user);
-    if (!_supportedRoles.contains(userData['role'])) {
+    final role = userData['role'];
+    if (role is! String || !_supportedRoles.contains(role)) {
       throw const FormatException('Role user tidak dikenal');
     }
 
@@ -142,34 +157,46 @@ class ApiService {
     return AuthSession(token: token, user: user);
   }
 
-  static Future<Map<String, String>> _headers() async {
+  static Future<void> createVenue({
+    required String name,
+    required String category,
+    required String address,
+    required int pricePerHour,
+    String? imagePath,
+  }) async {
     final token = await getToken();
-    return {
-      'Content-Type': 'application/json',
-      'Accept': 'application/json',
-      if (token != null) 'Authorization': 'Bearer $token',
-    };
-  }
+    if (token == null || token.isEmpty) {
+      throw Exception('Sesi login tidak ditemukan. Silakan login kembali.');
+    }
 
-  static dynamic _handleResponse(http.Response response) {
-    dynamic body;
-    if (response.body.isNotEmpty) {
-      try {
-        body = jsonDecode(response.body);
-      } on FormatException {
-        body = null;
+    final request = http.MultipartRequest('POST', _uri('/venues'))
+      ..headers['Accept'] = 'application/json'
+      ..headers['Authorization'] = 'Bearer $token'
+      ..fields.addAll({
+        'name': name,
+        'category': category,
+        'address': address,
+        'pricePerHour': pricePerHour.toString(),
+      });
+
+    if (imagePath != null) {
+      final mimeType = lookupMimeType(imagePath);
+      if (mimeType == null || !mimeType.startsWith('image/')) {
+        throw Exception('Format foto venue tidak dikenali.');
       }
-    }
-    if (response.statusCode >= 200 && response.statusCode < 300) {
-      return body;
-    }
-    final message = body is Map ? body['message'] : null;
-    throw Exception(message ?? 'Terjadi kesalahan');
-  }
 
-  static Uri _uri(String endpoint) {
-    final path = endpoint.startsWith('/') ? endpoint.substring(1) : endpoint;
-    return Uri.parse(_baseUrl).resolve(path);
+      request.files.add(
+        await http.MultipartFile.fromPath(
+          'image',
+          imagePath,
+          contentType: MediaType.parse(mimeType),
+        ),
+      );
+    }
+
+    final streamedResponse = await _client.send(request);
+    final response = await http.Response.fromStream(streamedResponse);
+    _responseData(_handleResponse(response), 'Pembuatan venue');
   }
 
   static Future<dynamic> get(String endpoint) async {

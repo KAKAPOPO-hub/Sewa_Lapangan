@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -69,6 +70,45 @@ void main() {
       expect(await ApiService.getSession(), isNull);
     },
   );
+
+  test('venue creation uses owner JWT and backend multipart fields', () async {
+    final tempDirectory = await Directory.systemTemp.createTemp(
+      'create-venue-test',
+    );
+    final image = File(
+      '${tempDirectory.path}${Platform.pathSeparator}court.jpg',
+    );
+    await image.writeAsBytes([1, 2, 3]);
+
+    try {
+      final client = _AuthApiClient();
+      ApiService.clientForTesting = client;
+      await ApiService.saveToken('owner.jwt.token');
+
+      await ApiService.createVenue(
+        name: 'Court Central',
+        category: 'futsal',
+        address: 'Jl. Merdeka 1, Bandung',
+        pricePerHour: 150000,
+        imagePath: image.path,
+      );
+
+      final request = client.requests.single as http.MultipartRequest;
+      expect(request.url.path, '/api/venues');
+      expect(request.headers['Authorization'], 'Bearer owner.jwt.token');
+      expect(request.fields, {
+        'name': 'Court Central',
+        'category': 'futsal',
+        'address': 'Jl. Merdeka 1, Bandung',
+        'pricePerHour': '150000',
+      });
+      expect(request.files, hasLength(1));
+      expect(request.files.single.field, 'image');
+      expect(request.files.single.contentType.mimeType, 'image/jpeg');
+    } finally {
+      await tempDirectory.delete(recursive: true);
+    }
+  });
 }
 
 class _AuthApiClient extends http.BaseClient {
@@ -78,6 +118,7 @@ class _AuthApiClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requests.add(request);
     final isRegister = request.url.path == '/api/auth/register';
+    final isVenueCreate = request.url.path == '/api/venues';
     final body = isRegister
         ? {
             'success': true,
@@ -89,6 +130,14 @@ class _AuthApiClient extends http.BaseClient {
                 'email': 'tester@example.com',
                 'role': 'user',
               },
+            },
+          }
+        : isVenueCreate
+        ? {
+            'success': true,
+            'message': 'Venue created successfully',
+            'data': {
+              'venue': {'id': 1, 'name': 'Court Central'},
             },
           }
         : request.url.path == '/api/auth/login'

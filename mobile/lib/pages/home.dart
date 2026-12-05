@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'create.dart';
 import '../services/api.dart';
 
 class HomePage extends StatefulWidget {
@@ -74,6 +75,23 @@ class _HomePageState extends State<HomePage> {
                     Text(email, style: Theme.of(context).textTheme.bodyLarge),
                     const SizedBox(height: 18),
                     Chip(label: Text('Role: $role')),
+                    if (role == 'owner') ...[
+                      const SizedBox(height: 18),
+                      SizedBox(
+                        width: double.infinity,
+                        child: FilledButton.icon(
+                          onPressed: () {
+                            Navigator.of(context).push(
+                              MaterialPageRoute<void>(
+                                builder: (_) => const CreateVenuePage(),
+                              ),
+                            );
+                          },
+                          icon: const Icon(Icons.add_business_outlined),
+                          label: const Text('Create Venue'),
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 8),
                     const Text(
                       'Token login tersimpan di perangkat.',

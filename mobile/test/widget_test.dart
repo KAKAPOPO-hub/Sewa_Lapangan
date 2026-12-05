@@ -5,10 +5,10 @@
 // gestures. You can also use WidgetTester to find child widgets in the widget
 // tree, read text, and verify that the values of widget properties are correct.
 
-import 'dart:ui';
-
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/main.dart';
+import 'package:mobile/pages/create.dart';
 import 'package:mobile/services/api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -75,6 +75,34 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Role: community'), findsOneWidget);
+  });
+
+  testWidgets('create venue form is limited to owner sessions', (
+    WidgetTester tester,
+  ) async {
+    await ApiService.saveToken('owner.jwt.token');
+    await ApiService.saveUser({
+      'username': 'owner',
+      'email': 'owner@example.com',
+      'role': 'owner',
+    });
+
+    await tester.pumpWidget(const MaterialApp(home: CreateVenuePage()));
+    await tester.pumpAndSettle();
+    expect(find.text('Nama Venue'), findsOneWidget);
+    expect(find.text('Simpan Venue'), findsOneWidget);
+
+    await ApiService.saveUser({
+      'username': 'user',
+      'email': 'user@example.com',
+      'role': 'user',
+    });
+    await tester.pumpWidget(
+      const MaterialApp(home: CreateVenuePage(key: ValueKey('user'))),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Halaman ini hanya untuk akun owner.'), findsOneWidget);
+    expect(find.text('Simpan Venue'), findsNothing);
   });
 
   test('saves and clears JWT session in shared preferences', () async {
