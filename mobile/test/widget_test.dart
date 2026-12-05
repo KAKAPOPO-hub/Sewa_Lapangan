@@ -5,8 +5,12 @@
 // gestures. You can also use WidgetTester to find child widgets in the widget
 // tree, read text, and verify that the values of widget properties are correct.
 
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter_floating_bottom_bar/flutter_floating_bottom_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
 import 'package:mobile/main.dart';
 import 'package:mobile/pages/create.dart';
 import 'package:mobile/services/api.dart';
@@ -64,6 +68,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    final client = _HomeApiClient();
+    ApiService.clientForTesting = client;
     await ApiService.saveToken('test.jwt.token');
     await ApiService.saveUser({
       'username': 'tester',
@@ -75,6 +81,33 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Role: community'), findsOneWidget);
+    expect(find.text('Court Merdeka'), findsOneWidget);
+    expect(find.byType(GridView), findsOneWidget);
+    expect(find.byType(BottomBar), findsOneWidget);
+    expect(find.text('Search'), findsOneWidget);
+    expect(client.requests.first.path, '/api/venues');
+
+    await tester.tap(find.text('Search'));
+    await tester.pumpAndSettle();
+    expect(find.text('Cari Venue'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), 'alamat tidak ada');
+    await tester.pumpAndSettle();
+    expect(find.text('Venue tidak ditemukan'), findsOneWidget);
+
+    await tester.tap(find.text('Hapus filter'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Lihat detail'));
+    await tester.tap(find.text('Lihat detail'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Detail Venue'), findsOneWidget);
+    expect(client.requests.last.path, '/api/venues/7');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Profil'));
+    await tester.pumpAndSettle();
+    expect(find.text('tester@example.com'), findsOneWidget);
   });
 
   testWidgets('create venue form is limited to owner sessions', (
@@ -118,4 +151,50 @@ void main() {
     await ApiService.logout();
     expect(await ApiService.getToken(), isNull);
   });
+}
+
+class _HomeApiClient extends http.BaseClient {
+  final List<Uri> requests = [];
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) async {
+    requests.add(request.url);
+    final isVenueList = request.url.path == '/api/venues';
+    final isVenueDetail = request.url.path == '/api/venues/7';
+    final venue = {
+      'id': 7,
+      'ownerId': 42,
+      'name': 'Court Merdeka',
+      'category': 'futsal',
+      'address': 'Jl. Merdeka, Bandung',
+      'pricePerHour': 150000,
+      'openHour': 6,
+      'closeHour': 23,
+      'imageUrl': null,
+      'imagePublicId': null,
+      'createdAt': '2026-12-05T00:00:00.000Z',
+    };
+    final body = isVenueList
+        ? {
+            'success': true,
+            'message': 'Venues fetched successfully',
+            'data': {
+              'venues': [venue],
+            },
+          }
+        : isVenueDetail
+        ? {
+            'success': true,
+            'message': 'Venue fetched successfully',
+            'data': {'venue': venue},
+          }
+        : {'success': false, 'message': 'Route tidak ditemukan'};
+
+    return http.StreamedResponse(
+      Stream.value(utf8.encode(jsonEncode(body))),
+      isVenueList || isVenueDetail ? 200 : 404,
+      request: request,
+      headers: {'content-type': 'application/json'},
+    );
+  }
 }
