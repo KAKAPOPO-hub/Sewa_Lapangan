@@ -5,6 +5,7 @@ import 'create.dart';
 import 'owner_courts.dart';
 import 'court_detail.dart';
 import 'payment_history.dart';
+import 'fun_game.dart';
 import '../services/api.dart';
 import '../utils/price_format.dart';
 
@@ -19,10 +20,6 @@ class _HomePageState extends State<HomePage> {
   late Future<AuthSession?> _session;
   Future<List<_Court>>? _courtsFuture;
   Future<_Venue?>? _ownerVenueFuture;
-  final _searchController = TextEditingController();
-  final _searchFocusNode = FocusNode();
-  final _searchFieldKey = GlobalKey();
-  String? _selectedCategory;
   int _selectedTabIndex = 0;
 
   @override
@@ -33,8 +30,6 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
-    _searchController.dispose();
-    _searchFocusNode.dispose();
     super.dispose();
   }
 
@@ -78,14 +73,14 @@ class _HomePageState extends State<HomePage> {
             : _selectedTabIndex == 2
             ? 'Pembayaran'
             : _selectedTabIndex == 1
-            ? 'Cari Lapangan'
+            ? 'Fun Game'
             : 'COURT';
 
         return Scaffold(
           appBar: AppBar(
             title: Text(title),
             actions: [
-              if (!isOwner && _selectedTabIndex != 2)
+              if (!isOwner && _selectedTabIndex == 0)
                 IconButton(
                   tooltip: 'Muat ulang lapangan',
                   onPressed: _reloadCourts,
@@ -115,16 +110,18 @@ class _HomePageState extends State<HomePage> {
                     setState(() => _selectedTabIndex = 0);
                   }
                 });
-              } else if (!isOwner && index == 1) {
-                _focusSearch();
               } else {
                 setState(() => _selectedTabIndex = index);
               }
             },
-            body: _selectedTabIndex == 2
+            body: !isOwner && _selectedTabIndex == 1
+                ? const FunGamePage()
+                : !isOwner && _selectedTabIndex == 2
+                ? const PaymentHistoryPage()
+                : isOwner && _selectedTabIndex == 2
                 ? isOwner
                       ? _buildProfile(session)
-                      : const PaymentHistoryPage()
+                      : _buildOwnerHome(session)
                 : !isOwner && _selectedTabIndex == 3
                 ? _buildProfile(session)
                 : isOwner
@@ -134,22 +131,6 @@ class _HomePageState extends State<HomePage> {
         );
       },
     );
-  }
-
-  void _focusSearch() {
-    setState(() => _selectedTabIndex = 1);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final searchContext = _searchFieldKey.currentContext;
-      if (searchContext == null) return;
-
-      Scrollable.ensureVisible(
-        searchContext,
-        duration: const Duration(milliseconds: 250),
-        alignment: 0.1,
-      );
-      _searchFocusNode.requestFocus();
-    });
   }
 
   Future<void> _openCreateVenue() async {
@@ -375,10 +356,6 @@ class _HomePageState extends State<HomePage> {
       future: _courtsFuture,
       builder: (context, snapshot) {
         final courts = snapshot.data ?? const <_Court>[];
-        final categories =
-            courts.map((court) => court.sportType).toSet().toList()..sort();
-        final filteredCourts = courts.where(_matchesCourtSearch).toList();
-
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
           children: [
@@ -401,67 +378,6 @@ class _HomePageState extends State<HomePage> {
               child: Chip(label: Text('Role: $role')),
             ),
             const SizedBox(height: 12),
-            TextField(
-              key: _searchFieldKey,
-              focusNode: _searchFocusNode,
-              controller: _searchController,
-              onChanged: (_) => setState(() {}),
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                labelText: 'Cari lapangan',
-                hintText: 'Nama lapangan, jenis olahraga, atau lokasi',
-                prefixIcon: const Icon(Icons.search),
-                suffixIcon: _searchController.text.isEmpty
-                    ? null
-                    : IconButton(
-                        tooltip: 'Hapus pencarian',
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.close),
-                      ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                ),
-              ),
-            ),
-            if (categories.isNotEmpty) ...[
-              const SizedBox(height: 22),
-              Text(
-                'Kategori olahraga',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-              ),
-              const SizedBox(height: 10),
-              SizedBox(
-                height: 42,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  children: [
-                    ChoiceChip(
-                      label: const Text('Semua'),
-                      selected: _selectedCategory == null,
-                      onSelected: (_) => setState(() {
-                        _selectedCategory = null;
-                      }),
-                    ),
-                    for (final category in categories)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: ChoiceChip(
-                          label: Text(category.replaceAll('_', ' ')),
-                          selected: _selectedCategory == category,
-                          onSelected: (_) => setState(() {
-                            _selectedCategory = category;
-                          }),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
             const SizedBox(height: 24),
             Text(
               'Daftar lapangan',
@@ -491,17 +407,6 @@ class _HomePageState extends State<HomePage> {
                 actionLabel: 'Muat ulang',
                 onAction: _reloadCourts,
               )
-            else if (filteredCourts.isEmpty)
-              _StateMessage(
-                icon: Icons.search_off,
-                title: 'Lapangan tidak ditemukan',
-                message: 'Coba kata kunci atau kategori yang berbeda.',
-                actionLabel: 'Hapus filter',
-                onAction: () {
-                  _searchController.clear();
-                  setState(() => _selectedCategory = null);
-                },
-              )
             else
               GridView.builder(
                 shrinkWrap: true,
@@ -512,9 +417,9 @@ class _HomePageState extends State<HomePage> {
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
                 ),
-                itemCount: filteredCourts.length,
+                itemCount: courts.length,
                 itemBuilder: (context, index) {
-                  final court = filteredCourts[index];
+                  final court = courts[index];
                   return _CourtCard(
                     court: court,
                     onTap: () => _openCourt(court),
@@ -525,19 +430,6 @@ class _HomePageState extends State<HomePage> {
         );
       },
     );
-  }
-
-  bool _matchesCourtSearch(_Court court) {
-    final query = _searchController.text.trim().toLowerCase();
-    final matchesText =
-        query.isEmpty ||
-        court.name.toLowerCase().contains(query) ||
-        court.sportType.toLowerCase().contains(query) ||
-        court.venueName.toLowerCase().contains(query) ||
-        court.venueAddress.toLowerCase().contains(query);
-    final matchesCategory =
-        _selectedCategory == null || court.sportType == _selectedCategory;
-    return matchesText && matchesCategory;
   }
 
   Future<List<_Court>> _fetchCourts() async {
@@ -590,7 +482,6 @@ class _HomePageState extends State<HomePage> {
 
   void _reloadCourts() {
     setState(() {
-      _selectedCategory = null;
       _courtsFuture = _fetchCourts();
     });
   }
@@ -649,7 +540,11 @@ class _CourtFloatingBottomBar extends StatelessWidget {
               selectedIcon: Icon(Icons.home),
               label: Text('Home'),
             ),
-            BottomBarItem(icon: Icon(Icons.search), label: Text('Cari')),
+            BottomBarItem(
+              icon: Icon(Icons.sports_soccer_outlined),
+              selectedIcon: Icon(Icons.sports_soccer),
+              label: Text('Fun Game'),
+            ),
             BottomBarItem(
               icon: Icon(Icons.receipt_long_outlined),
               selectedIcon: Icon(Icons.receipt_long),

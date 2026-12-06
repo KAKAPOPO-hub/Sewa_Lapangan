@@ -84,17 +84,14 @@ void main() {
     expect(find.text('Court Owner 1'), findsOneWidget);
     expect(find.byType(GridView), findsOneWidget);
     expect(find.byType(BottomBar), findsOneWidget);
-    expect(find.text('Cari'), findsWidgets);
+    expect(find.text('Cari'), findsNothing);
     expect(client.requests.first.path, '/api/venues');
 
-    await tester.tap(find.text('Cari').first);
+    await tester.tap(find.text('Fun Game').first);
     await tester.pumpAndSettle();
-    expect(find.text('Cari Lapangan'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'alamat tidak ada');
-    await tester.pumpAndSettle();
-    expect(find.text('Lapangan tidak ditemukan'), findsOneWidget);
+    expect(find.text('Mini Soccer'), findsWidgets);
 
-    await tester.tap(find.text('Hapus filter'));
+    await tester.tap(find.text('Home').first);
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Lihat lapangan'));
     await tester.tap(find.text('Lihat lapangan'));
