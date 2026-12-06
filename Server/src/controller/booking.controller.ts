@@ -1,15 +1,18 @@
 import type { Response } from "express";
+import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { db } from "../config/db";
 import {
   bookingsTable,
   courtsTable,
+  paymentsTable,
   usersTable,
   venuesTable,
 } from "../config/schema";
 import type { AuthRequest } from "../middleware/auth.middleware";
 import { isWithinVenueOperatingHours, getBookingConflicts } from "../utils/time";
 import { sendApiError } from "../utils/api-error";
+import { expireUnpaidBookings } from "../services/booking-expiration.service";
 import {
   bookingIdParamSchema,
   cancelBookingBodySchema,
@@ -26,7 +29,6 @@ const bookingSelection = {
   durationHours: bookingsTable.durationHours,
   totalPrice: bookingsTable.totalPrice,
   status: bookingsTable.status,
-  paymentProofUrl: bookingsTable.paymentProofUrl,
   createdAt: bookingsTable.createdAt,
   user: {
     id: usersTable.id,
@@ -119,6 +121,7 @@ export class BookingController {
             message: "Court is not active",
           } as const;
         }
+        await expireUnpaidBookings(transaction, { venueId: venue.id });
         if (input.booking_date < currentLocalDate()) {
           return {
             kind: "error" as const,
@@ -204,7 +207,21 @@ export class BookingController {
           throw new Error("Booking insert returned no result");
         }
 
-        return { kind: "success" as const, booking } as const;
+        const [payment] = await transaction
+          .insert(paymentsTable)
+          .values({
+            bookingId: booking.id,
+            paymentMethod: input.payment_method,
+            amount: booking.totalPrice,
+            status: "pending",
+            transactionNumber: `COURT-${randomUUID().toUpperCase()}`,
+          })
+          .returning();
+        if (!payment) {
+          throw new Error("Payment insert returned no result");
+        }
+
+        return { kind: "success" as const, booking, payment } as const;
       });
 
       if (result.kind === "error") {
@@ -216,8 +233,11 @@ export class BookingController {
 
       return res.status(201).json({
         success: true,
-        message: "Booking created successfully",
-        data: { booking: result.booking },
+        message: "Booking and pending Payment created successfully",
+        data: {
+          booking: result.booking,
+          payment: result.payment,
+        },
       });
     } catch (error) {
       return sendApiError(res, error, "Failed to create booking");
@@ -233,6 +253,9 @@ export class BookingController {
     }
 
     try {
+      await this.database.transaction((transaction) =>
+        expireUnpaidBookings(transaction, { userId: req.user!.id }),
+      );
       const bookings = await this.database
         .select(bookingSelection)
         .from(bookingsTable)
@@ -261,6 +284,15 @@ export class BookingController {
     }
 
     try {
+      const venues = await this.database
+        .select({ id: venuesTable.id })
+        .from(venuesTable)
+        .where(eq(venuesTable.ownerId, req.user.id));
+      for (const venue of venues) {
+        await this.database.transaction((transaction) =>
+          expireUnpaidBookings(transaction, { venueId: venue.id }),
+        );
+      }
       const bookings = await this.database
         .select(bookingSelection)
         .from(bookingsTable)
@@ -291,52 +323,72 @@ export class BookingController {
     try {
       cancelBookingBodySchema.parse(req.body ?? {});
       const { id } = bookingIdParamSchema.parse(req.params);
-      const [booking] = await this.database
-        .select()
-        .from(bookingsTable)
-        .where(
-          and(
-            eq(bookingsTable.id, id),
-            eq(bookingsTable.userId, req.user.id),
-          ),
-        )
-        .limit(1);
+      const result = await this.database.transaction(async (transaction) => {
+        await expireUnpaidBookings(transaction, { userId: req.user!.id });
+        const [booking] = await transaction
+          .select()
+          .from(bookingsTable)
+          .where(
+            and(
+              eq(bookingsTable.id, id),
+              eq(bookingsTable.userId, req.user!.id),
+            ),
+          )
+          .for("update");
+        if (!booking) return { kind: "not_found" as const };
+        if (booking.status !== "pending") {
+          return { kind: "not_pending" as const };
+        }
 
-      if (!booking) {
-        return res.status(404).json({
-          success: false,
-          message: "Booking not found",
-        });
-      }
-      if (booking.status !== "pending") {
-        return res.status(409).json({
-          success: false,
-          message: "Only pending bookings can be cancelled",
-        });
-      }
+        const [payment] = await transaction
+          .select()
+          .from(paymentsTable)
+          .where(eq(paymentsTable.bookingId, id))
+          .for("update");
+        const [cancelledBooking] = await transaction
+          .update(bookingsTable)
+          .set({ status: "cancelled" })
+          .where(
+            and(
+              eq(bookingsTable.id, id),
+              eq(bookingsTable.userId, req.user!.id),
+              eq(bookingsTable.status, "pending"),
+            ),
+          )
+          .returning();
+        if (!cancelledBooking) {
+          return { kind: "not_pending" as const };
+        }
+        if (payment) {
+          await transaction
+            .update(paymentsTable)
+            .set({
+              status: "failed",
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(paymentsTable.id, payment.id),
+                eq(paymentsTable.status, "pending"),
+              ),
+            );
+        }
+        return { kind: "success" as const, booking: cancelledBooking };
+      });
 
-      const [cancelledBooking] = await this.database
-        .update(bookingsTable)
-        .set({ status: "cancelled" })
-        .where(
-          and(
-            eq(bookingsTable.id, id),
-            eq(bookingsTable.userId, req.user.id),
-            eq(bookingsTable.status, "pending"),
-          ),
-        )
-        .returning();
-      if (!cancelledBooking) {
-        return res.status(409).json({
-          success: false,
-          message: "Booking status changed; refresh and try again",
-        });
+      if (result.kind !== "success") {
+        const status = result.kind === "not_found" ? 404 : 409;
+        const message =
+          result.kind === "not_pending"
+            ? "Only pending bookings can be cancelled"
+            : "Booking not found";
+        return res.status(status).json({ success: false, message });
       }
 
       return res.status(200).json({
         success: true,
         message: "Booking cancelled successfully",
-        data: { booking: cancelledBooking },
+        data: { booking: result.booking },
       });
     } catch (error) {
       return sendApiError(res, error, "Failed to cancel booking");

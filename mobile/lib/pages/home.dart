@@ -4,6 +4,7 @@ import 'package:flutter_floating_bottom_bar/flutter_floating_bottom_bar.dart';
 import 'create.dart';
 import 'owner_courts.dart';
 import 'court_detail.dart';
+import 'payment_history.dart';
 import '../services/api.dart';
 import '../utils/price_format.dart';
 
@@ -66,12 +67,16 @@ class _HomePageState extends State<HomePage> {
         final session = snapshot.data;
         final role = session?.user['role']?.toString() ?? 'user';
         final isOwner = role == 'owner';
-        final title = _selectedTabIndex == 2
-            ? 'Profil'
-            : isOwner
-            ? _selectedTabIndex == 1
+        final title = isOwner
+            ? _selectedTabIndex == 2
+                  ? 'Profil'
+                  : _selectedTabIndex == 1
                   ? 'Kelola Court'
                   : 'Dashboard'
+            : _selectedTabIndex == 3
+            ? 'Profil'
+            : _selectedTabIndex == 2
+            ? 'Pembayaran'
             : _selectedTabIndex == 1
             ? 'Cari Lapangan'
             : 'COURT';
@@ -117,6 +122,10 @@ class _HomePageState extends State<HomePage> {
               }
             },
             body: _selectedTabIndex == 2
+                ? isOwner
+                      ? _buildProfile(session)
+                      : const PaymentHistoryPage()
+                : !isOwner && _selectedTabIndex == 3
                 ? _buildProfile(session)
                 : isOwner
                 ? _buildOwnerHome(session)
@@ -641,6 +650,11 @@ class _CourtFloatingBottomBar extends StatelessWidget {
               label: Text('Home'),
             ),
             BottomBarItem(icon: Icon(Icons.search), label: Text('Cari')),
+            BottomBarItem(
+              icon: Icon(Icons.receipt_long_outlined),
+              selectedIcon: Icon(Icons.receipt_long),
+              label: Text('Booking'),
+            ),
             BottomBarItem(
               icon: Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person),

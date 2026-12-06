@@ -5,7 +5,8 @@
   "main": "index.js",
   "scripts": {
     "dev": "nodemon src/index.ts",
-    "test": "tsx --test src/controller/booking.controller.test.ts src/controller/venue.controller.test.ts src/validations/booking.validation.test.ts src/validations/court.validation.test.ts src/validations/venue.validation.test.ts"
+    "db:migrate": "drizzle-kit migrate",
+    "test": "tsx --test src/controller/booking.controller.test.ts src/controller/payment.controller.test.ts src/controller/venue.controller.test.ts src/validations/booking.validation.test.ts src/validations/court.validation.test.ts src/validations/payment.validation.test.ts src/validations/venue.validation.test.ts"
   },
   "keywords": [],
   "author": "",

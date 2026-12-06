@@ -17,6 +17,7 @@ test("booking input accepts whole-hour slots with a valid current/future date", 
     booking_date: dateOffset(1),
     start_hour: "9",
     duration_hours: "2",
+    payment_method: "bank_transfer",
   });
 
   assert.equal(result.success, true);
@@ -26,6 +27,7 @@ test("booking input accepts whole-hour slots with a valid current/future date", 
       booking_date: dateOffset(1),
       start_hour: 9,
       duration_hours: 2,
+      payment_method: "bank_transfer",
     });
   }
 });
@@ -57,6 +59,7 @@ test("booking input rejects partial hours and client-controlled identity, price,
     booking_date: dateOffset(1),
     start_hour: 9,
     duration_hours: 1,
+    payment_method: "qris",
   };
 
   assert.equal(
@@ -73,6 +76,31 @@ test("booking input rejects partial hours and client-controlled identity, price,
   );
   assert.equal(
     createBookingSchema.safeParse({ ...base, status: "paid" }).success,
+    false,
+  );
+});
+
+test("booking input requires a supported payment method", () => {
+  const base = {
+    court_id: 10,
+    booking_date: dateOffset(1),
+    start_hour: 9,
+    duration_hours: 1,
+  };
+  for (const paymentMethod of ["bank_transfer", "e_wallet", "qris"]) {
+    assert.equal(
+      createBookingSchema.safeParse({
+        ...base,
+        payment_method: paymentMethod,
+      }).success,
+      true,
+    );
+  }
+  assert.equal(
+    createBookingSchema.safeParse({
+      ...base,
+      payment_method: "cash",
+    }).success,
     false,
   );
 });

@@ -6,6 +6,7 @@ import type { db } from "../config/db";
 import {
   bookingsTable,
   courtsTable,
+  paymentsTable,
   usersTable,
   venuesTable,
 } from "../config/schema";
@@ -42,6 +43,19 @@ type FakeBooking = {
   status: "pending" | "paid" | "cancelled";
   paymentProofUrl: string | null;
   createdAt: Date;
+};
+type FakePayment = {
+  id: number;
+  bookingId: number;
+  paymentMethod: "bank_transfer" | "e_wallet" | "qris";
+  amount: number;
+  proofUrl: string | null;
+  status: "pending" | "success" | "failed";
+  transactionNumber: string;
+  rejectionReason: string | null;
+  verifiedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
 };
 
 class FakeSelect implements PromiseLike<any[]> {
@@ -151,10 +165,13 @@ class FakeBookingDatabase {
     },
   ];
   readonly bookings: FakeBooking[] = [];
+  readonly payments: FakePayment[] = [];
   readonly lockRequests: unknown[] = [];
   private readonly dialect = new PgDialect();
   private transactionTail: Promise<void> = Promise.resolve();
   private nextBookingId = 1;
+  private nextPaymentId = 1;
+  failPaymentInsert = false;
 
   select(selection?: unknown) {
     return new FakeSelect(this, selection);
@@ -167,19 +184,46 @@ class FakeBookingDatabase {
       release = resolve;
     });
     await previous;
+    const bookingCount = this.bookings.length;
+    const paymentCount = this.payments.length;
+    const nextBookingId = this.nextBookingId;
+    const nextPaymentId = this.nextPaymentId;
     try {
       return await callback(this);
+    } catch (error) {
+      this.bookings.splice(bookingCount);
+      this.payments.splice(paymentCount);
+      this.nextBookingId = nextBookingId;
+      this.nextPaymentId = nextPaymentId;
+      throw error;
     } finally {
       release();
     }
   }
 
-  insert() {
+  insert(table: unknown) {
     return {
-      values: (values: Omit<FakeBooking, "id" | "createdAt" | "paymentProofUrl">) => ({
+      values: (values: Record<string, unknown>) => ({
         returning: async () => {
+          if (table === paymentsTable) {
+            if (this.failPaymentInsert) {
+              throw new Error("Payment insert failed");
+            }
+            const now = new Date();
+            const payment: FakePayment = {
+              ...(values as Omit<FakePayment, "id" | "createdAt" | "updatedAt" | "proofUrl" | "rejectionReason" | "verifiedAt">),
+              id: this.nextPaymentId++,
+              proofUrl: null,
+              rejectionReason: null,
+              verifiedAt: null,
+              createdAt: now,
+              updatedAt: now,
+            };
+            this.payments.push(payment);
+            return [payment];
+          }
           const booking: FakeBooking = {
-            ...values,
+            ...(values as Omit<FakeBooking, "id" | "createdAt" | "paymentProofUrl">),
             id: this.nextBookingId++,
             createdAt: new Date(),
             paymentProofUrl: null,
@@ -226,6 +270,9 @@ class FakeBookingDatabase {
         return this.venues.filter((venue) => venue.ownerId === params[0]);
       }
       return this.venues.filter((venue) => venue.id === params[0]);
+    }
+    if (query.table === paymentsTable) {
+      return this.payments.filter((payment) => payment.bookingId === params[0]);
     }
     if (query.table !== bookingsTable) return [];
 
@@ -361,6 +408,7 @@ const validCreateBody = (overrides: Record<string, unknown> = {}) => ({
   booking_date: dateOffset(1),
   start_hour: 10,
   duration_hours: 2,
+  payment_method: "bank_transfer",
   ...overrides,
 });
 
@@ -380,8 +428,24 @@ test("User can create a pending Booking with server-derived user and price", asy
   assert.equal(database.bookings[0].userId, 1);
   assert.equal(database.bookings[0].totalPrice, 240000);
   assert.equal(database.bookings[0].status, "pending");
+  assert.equal(database.payments.length, 1);
+  assert.equal(database.payments[0].bookingId, database.bookings[0].id);
+  assert.equal(database.payments[0].amount, database.bookings[0].totalPrice);
+  assert.equal(database.payments[0].paymentMethod, "bank_transfer");
+  assert.equal(database.payments[0].status, "pending");
+  assert.match(database.payments[0].transactionNumber, /^COURT-/);
   assert.ok(database.lockRequests.includes(venuesTable));
   assert.ok(database.lockRequests.includes(courtsTable));
+});
+
+test("Booking is rolled back when Payment creation fails", async () => {
+  const database = new FakeBookingDatabase();
+  database.failPaymentInsert = true;
+  const response = await createRequest(database, validCreateBody());
+
+  assert.equal(response.statusCode, 500);
+  assert.equal(database.bookings.length, 0);
+  assert.equal(database.payments.length, 0);
 });
 
 test("Create Booking rejects unauthenticated and non-User roles", async () => {

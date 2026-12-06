@@ -34,6 +34,7 @@ export const createBookingSchema = z
     booking_date: bookingDateSchema,
     start_hour: z.coerce.number().int().min(0).max(23),
     duration_hours: z.coerce.number().int().min(1).max(24),
+    payment_method: z.enum(["bank_transfer", "e_wallet", "qris"]),
   })
   .strict();
 

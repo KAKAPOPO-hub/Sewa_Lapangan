@@ -6,6 +6,11 @@ import 'package:http/http.dart' as http;
 import 'package:mobile/services/api.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+const _expectedApiBaseUrl = String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: 'http://192.168.100.62:5000/api',
+);
+
 void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues({});
@@ -82,6 +87,46 @@ void main() {
       client.requests.single.headers['Authorization'],
       'Bearer owner.jwt.token',
     );
+  });
+
+  test(
+    'user payment history fetches payments from the authenticated endpoint',
+    () async {
+      final client = _AuthApiClient();
+      ApiService.clientForTesting = client;
+      await ApiService.saveToken('user.jwt.token');
+
+      final payments = await ApiService.getMyPayments();
+
+      expect(client.requests.single.method, 'GET');
+      expect(client.requests.single.url.path, '/api/payments/me');
+      expect(
+        client.requests.single.url.origin,
+        Uri.parse(_expectedApiBaseUrl).origin,
+      );
+      expect(
+        client.requests.single.headers['Authorization'],
+        'Bearer user.jwt.token',
+      );
+      expect(payments, hasLength(1));
+      expect(payments.single['id'], 50);
+    },
+  );
+
+  test('dummy payment posts to the authenticated payment endpoint', () async {
+    final client = _AuthApiClient();
+    ApiService.clientForTesting = client;
+    await ApiService.saveToken('user.jwt.token');
+
+    final response = await ApiService.payDummy(50);
+
+    expect(client.requests.single.method, 'POST');
+    expect(client.requests.single.url.path, '/api/payments/50/pay');
+    expect(
+      client.requests.single.headers['Authorization'],
+      'Bearer user.jwt.token',
+    );
+    expect((response['data'] as Map)['payment']['status'], 'success');
   });
 
   test('venue creation uses owner JWT and backend multipart fields', () async {
@@ -213,6 +258,8 @@ class _AuthApiClient extends http.BaseClient {
         request.method == 'PATCH' && request.url.path == '/api/courts/3';
     final isCourtDelete =
         request.method == 'DELETE' && request.url.path == '/api/courts/3';
+    final isDummyPayment =
+        request.method == 'POST' && request.url.path == '/api/payments/50/pay';
     final body = isRegister
         ? {
             'success': true,
@@ -262,6 +309,14 @@ class _AuthApiClient extends http.BaseClient {
               },
             },
           }
+        : isDummyPayment
+        ? {
+            'success': true,
+            'data': {
+              'payment': {'id': 50, 'status': 'success'},
+              'booking': {'id': 21, 'status': 'paid'},
+            },
+          }
         : request.url.path == '/api/auth/login'
         ? {
             'success': true,
@@ -274,6 +329,19 @@ class _AuthApiClient extends http.BaseClient {
                 'email': 'tester@example.com',
                 'role': 'owner',
               },
+            },
+          }
+        : request.url.path == '/api/payments/me'
+        ? {
+            'success': true,
+            'data': {
+              'payments': [
+                {
+                  'id': 50,
+                  'status': 'pending',
+                  'booking': {'status': 'pending'},
+                },
+              ],
             },
           }
         : [];

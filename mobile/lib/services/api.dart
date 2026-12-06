@@ -7,7 +7,10 @@ import 'package:mime/mime.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class ApiService {
-  static const String _baseUrl = 'https://5rtjfbbz-5000.asse.devtunnels.ms/api';
+  static const String _baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://192.168.100.62:5000/api',
+  );
   static const String _tokenKey = 'token';
   static const String _userKey = 'user';
   static const Set<String> _supportedRoles = {
@@ -80,12 +83,17 @@ class ApiService {
   }
 
   static Uri _uri(String endpoint) {
-    final baseUrl = _baseUrl.endsWith('/') ? _baseUrl : '$_baseUrl/';
+    final parsedBaseUrl = Uri.parse(_baseUrl);
+    final basePath = parsedBaseUrl.path.replaceFirst(RegExp(r'/+$'), '');
+    final apiBasePath = basePath.toLowerCase().endsWith('/api')
+        ? basePath
+        : '$basePath/api';
+    final baseUrl = parsedBaseUrl.replace(path: '$apiBasePath/');
     var path = endpoint.startsWith('/') ? endpoint.substring(1) : endpoint;
     if (path.startsWith('api/')) {
       path = path.substring('api/'.length);
     }
-    return Uri.parse(baseUrl).resolve(path);
+    return baseUrl.resolve(path);
   }
 
   static Map<String, dynamic> _responseData(dynamic response, String action) {
@@ -269,14 +277,57 @@ class ApiService {
     required String bookingDate,
     required int startHour,
     required int durationHours,
+    required String paymentMethod,
   }) async {
     final response = await post('/bookings', {
       'court_id': courtId,
       'booking_date': bookingDate,
       'start_hour': startHour,
       'duration_hours': durationHours,
+      'payment_method': paymentMethod,
     });
     return _responseData(response, 'Pembuatan booking');
+  }
+
+  static Future<Map<String, dynamic>> getPayment(int paymentId) async {
+    final response = _responseData(
+      await get('/payments/me/$paymentId'),
+      'Invoice Payment',
+    );
+    final data = response['data'];
+    if (data is! Map || data['payment'] is! Map) {
+      throw const FormatException('Data invoice Payment tidak ditemukan');
+    }
+    return Map<String, dynamic>.from(data['payment'] as Map);
+  }
+
+  static Future<List<Map<String, dynamic>>> getMyPayments() async {
+    final response = _responseData(
+      await get('/payments/me'),
+      'Riwayat Payment',
+    );
+    final data = response['data'];
+    if (data is! Map || data['payments'] is! List) {
+      throw const FormatException('Data riwayat Payment tidak ditemukan');
+    }
+    return (data['payments'] as List).map((payment) {
+      if (payment is! Map) {
+        throw const FormatException('Data Payment tidak valid');
+      }
+      return Map<String, dynamic>.from(payment);
+    }).toList();
+  }
+
+  static Future<Map<String, dynamic>> payDummy(int paymentId) async {
+    final response = _responseData(
+      await post('/payments/$paymentId/pay', {}),
+      'Pembayaran Dummy',
+    );
+    final data = response['data'];
+    if (data is! Map) {
+      throw const FormatException('Respons pembayaran tidak valid');
+    }
+    return Map<String, dynamic>.from(response);
   }
 
   static Future<Map<String, dynamic>> checkCourtAvailability({

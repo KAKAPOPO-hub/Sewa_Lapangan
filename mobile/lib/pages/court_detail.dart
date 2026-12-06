@@ -18,6 +18,7 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
   DateTime _bookingDate = DateTime.now();
   int _startHour = 8;
   int _endHour = 9;
+  final String _paymentMethod = 'bank_transfer';
   bool _isBooking = false;
   Set<int> _bookedHours = <int>{};
 
@@ -429,24 +430,22 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
         bookingDate: date,
         startHour: _startHour,
         durationHours: _endHour - _startHour,
+        paymentMethod: _paymentMethod,
       );
       final responseData = bookingResponse['data'];
-      if (responseData is! Map || responseData['booking'] is! Map) {
+      if (responseData is! Map || responseData['payment'] is! Map) {
         throw const FormatException('Respons booking tidak valid');
       }
-      final booking = Map<String, dynamic>.from(responseData['booking'] as Map);
-      final court = await _courtFuture;
-      final courtName = _requiredString(court, 'name');
-      final pricePerHour = _requiredInt(court, 'pricePerHour');
+      final payment = Map<String, dynamic>.from(responseData['payment'] as Map);
+      final paymentId = payment['id'];
+      if (paymentId is! int) {
+        throw const FormatException('ID Payment tidak valid');
+      }
       if (!context.mounted) return;
       Navigator.of(sheetContext).pop();
       await navigator.push(
         MaterialPageRoute<void>(
-          builder: (_) => PaymentPage(
-            booking: booking,
-            courtName: courtName,
-            pricePerHour: pricePerHour,
-          ),
+          builder: (_) => PaymentPage(paymentId: paymentId),
         ),
       );
     } catch (error) {

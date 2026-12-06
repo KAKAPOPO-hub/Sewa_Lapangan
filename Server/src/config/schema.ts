@@ -13,12 +13,23 @@ import {
   uniqueIndex,
   index,
 } from "drizzle-orm/pg-core";
+import { relations } from "drizzle-orm";
 
 export const userRoleEnum = pgEnum("user_role", ["user", "owner", "community"]);
 export const bookingStatusEnum = pgEnum("booking_status", [
   "pending",
   "paid",
   "cancelled",
+]);
+export const paymentMethodEnum = pgEnum("payment_method", [
+  "bank_transfer",
+  "e_wallet",
+  "qris",
+]);
+export const paymentStatusEnum = pgEnum("payment_status", [
+  "pending",
+  "success",
+  "failed",
 ]);
 export const participantStatusEnum = pgEnum("participant_status", [
   "joined",
@@ -125,6 +136,41 @@ export const bookingsTable = pgTable(
     index("bookings_court_date_idx").on(table.courtId, table.bookingDate),
   ],
 );
+
+export const paymentsTable = pgTable(
+  "payments",
+  {
+    id: serial("id").primaryKey(),
+    bookingId: integer("booking_id")
+      .notNull()
+      .references(() => bookingsTable.id, { onDelete: "cascade" })
+      .unique(),
+    paymentMethod: paymentMethodEnum("payment_method").notNull(),
+    amount: integer("amount").notNull(),
+    proofUrl: text("proof_url"),
+    status: paymentStatusEnum("status").notNull().default("pending"),
+    transactionNumber: varchar("transaction_number", { length: 64 })
+      .notNull()
+      .unique(),
+    verificationRequestedAt: timestamp("verification_requested_at"),
+    rejectionReason: text("rejection_reason"),
+    verifiedAt: timestamp("verified_at"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+    updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  },
+  (table) => [index("payments_status_idx").on(table.status)],
+);
+
+export const bookingsRelations = relations(bookingsTable, ({ one }) => ({
+  payment: one(paymentsTable),
+}));
+
+export const paymentsRelations = relations(paymentsTable, ({ one }) => ({
+  booking: one(bookingsTable, {
+    fields: [paymentsTable.bookingId],
+    references: [bookingsTable.id],
+  }),
+}));
 
 // 6. FUN GAMES (Dikelola Komunitas)
 export const funGamesTable = pgTable("fun_games", {

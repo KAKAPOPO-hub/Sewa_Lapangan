@@ -123,11 +123,23 @@ void main() {
     expect(find.text('Konfirmasi Booking'), findsOneWidget);
     expect(find.text('Waktu bermain'), findsOneWidget);
     expect(find.text('Pilihan: 08:00 - 09:00'), findsOneWidget);
+    expect(find.text('Metode pembayaran'), findsOneWidget);
     await tester.tap(find.text('Konfirmasi Booking'));
     await tester.pumpAndSettle();
-    expect(find.text('Payment'), findsOneWidget);
-    expect(find.text('Booking berhasil dibuat'), findsOneWidget);
-    expect(find.text('Waktu'), findsOneWidget);
+    expect(find.text('Invoice Pembayaran'), findsOneWidget);
+    expect(find.text('Menunggu pembayaran'), findsOneWidget);
+    expect(find.text('Bank Transfer'), findsOneWidget);
+    expect(
+      client.requests.any(
+        (request) =>
+            request.method == 'POST' &&
+            request.url.path == '/api/bookings' &&
+            (jsonDecode((request as http.Request).body)
+                    as Map<String, dynamic>)['payment_method'] ==
+                'bank_transfer',
+      ),
+      isTrue,
+    );
   });
 
   testWidgets('Owner can edit and deactivate a Court from the list', (
@@ -226,17 +238,57 @@ class _OwnerCourtsApiClient extends http.BaseClient {
         request.url.path == '/api/bookings') {
       final payload =
           jsonDecode((request as http.Request).body) as Map<String, dynamic>;
+      final booking = {
+        'id': 99,
+        'courtId': payload['court_id'],
+        'bookingDate': payload['booking_date'],
+        'startHour': payload['start_hour'],
+        'durationHours': payload['duration_hours'],
+        'totalPrice': 80000 * (payload['duration_hours'] as int),
+        'status': 'pending',
+      };
       body = {
         'success': true,
         'data': {
-          'booking': {
-            'id': 99,
-            'courtId': payload['court_id'],
-            'bookingDate': payload['booking_date'],
-            'startHour': payload['start_hour'],
-            'durationHours': payload['duration_hours'],
-            'totalPrice': 80000 * (payload['duration_hours'] as int),
+          'booking': booking,
+          'payment': {
+            'id': 50,
+            'bookingId': 99,
+            'paymentMethod': payload['payment_method'],
+            'amount': booking['totalPrice'],
             'status': 'pending',
+            'transactionNumber': 'COURT-TEST-1',
+          },
+        },
+      };
+    } else if (request.url.path == '/api/payments/me/50') {
+      body = {
+        'success': true,
+        'data': {
+          'payment': {
+            'id': 50,
+            'bookingId': 99,
+            'paymentMethod': 'bank_transfer',
+            'amount': 80000,
+            'proofUrl': null,
+            'status': 'pending',
+            'transactionNumber': 'COURT-TEST-1',
+            'rejectionReason': null,
+            'booking': {
+              'id': 99,
+              'bookingDate': '2026-12-07',
+              'startHour': 8,
+              'durationHours': 1,
+              'status': 'pending',
+            },
+            'venue': {'name': 'Venue Central'},
+            'court': {'name': 'Court A'},
+            'paymentInstructions': {
+              'type': 'bank_transfer',
+              'bankName': 'Bank Test',
+              'accountName': 'Court',
+              'accountNumber': '123456',
+            },
           },
         },
       };

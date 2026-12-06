@@ -1,0 +1,1 @@
+ALTER TABLE "payments" ADD COLUMN "verification_requested_at" timestamp;

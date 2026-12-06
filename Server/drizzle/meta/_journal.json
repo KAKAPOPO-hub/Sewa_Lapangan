@@ -29,6 +29,20 @@
       "when": 1796536775454,
       "tag": "0003_remove_venue_price",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796554209825,
+      "tag": "0004_manual_payments",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796562631049,
+      "tag": "0005_manual_payment_verification",
+      "breakpoints": true
     }
   ]
 }
