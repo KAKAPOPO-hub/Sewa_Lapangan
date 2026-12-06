@@ -19,7 +19,10 @@ import {
   venueIdParamSchema,
 } from "../validations/court.validation";
 import { sendApiError } from "../utils/api-error";
-import { intervalsOverlap } from "../utils/time";
+import {
+  getBookingConflicts,
+  isWithinVenueOperatingHours,
+} from "../utils/time";
 
 const courtIdParamSchema = z.object({
   courtId: z.coerce.number().int().positive(),
@@ -277,22 +280,15 @@ export class CourtController {
         });
       }
 
-      const dayOfWeek = new Date(`${date}T00:00:00.000Z`).getUTCDay();
-      const schedule = await db.query.courtSchedulesTable.findFirst({
-        where: and(
-          eq(courtSchedulesTable.courtId, courtId),
-          eq(courtSchedulesTable.dayOfWeek, dayOfWeek),
-        ),
-      });
       const startMinute = toMinutes(startTime);
       const endMinute = toMinutes(endTime);
       if (
-        !schedule ||
-        !schedule.isOpen ||
-        !schedule.openTime ||
-        !schedule.closeTime ||
-        startMinute < toMinutes(schedule.openTime) ||
-        endMinute > toMinutes(schedule.closeTime)
+        !isWithinVenueOperatingHours(
+          result.venue.openHour,
+          result.venue.closeHour,
+          startMinute,
+          endMinute,
+        )
       ) {
         return res.status(200).json({
           success: true,
@@ -305,6 +301,7 @@ export class CourtController {
           courtId: bookingsTable.courtId,
           startHour: bookingsTable.startHour,
           durationHours: bookingsTable.durationHours,
+          status: bookingsTable.status,
         })
         .from(bookingsTable)
         .where(
@@ -314,22 +311,8 @@ export class CourtController {
             inArray(bookingsTable.status, ["pending", "paid"]),
           ),
         );
-      const hasCourtConflict = bookings.some((booking) => {
-        if (booking.courtId !== result.court.id) {
-          return false;
-        }
-        const bookingStart = booking.startHour * 60;
-        const bookingEnd = bookingStart + booking.durationHours * 60;
-        return intervalsOverlap(startMinute, endMinute, bookingStart, bookingEnd);
-      });
-      const hasUnassignedVenueConflict = bookings.some((booking) => {
-        if (booking.courtId !== null) {
-          return false;
-        }
-        const bookingStart = booking.startHour * 60;
-        const bookingEnd = bookingStart + booking.durationHours * 60;
-        return intervalsOverlap(startMinute, endMinute, bookingStart, bookingEnd);
-      });
+      const { hasCourtConflict, hasUnassignedVenueConflict } =
+        getBookingConflicts(bookings, result.court.id, startMinute, endMinute);
 
       return res.status(200).json({
         success: true,

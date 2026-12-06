@@ -37,20 +37,24 @@ export const usersTable = pgTable("users", {
 });
 
 // 2. VENUES / LAPANGAN
-export const venuesTable = pgTable("venues", {
-  id: serial("id").primaryKey(),
-  ownerId: integer("owner_id")
-    .notNull()
-    .references(() => usersTable.id, { onDelete: "cascade" }),
-  name: varchar("name", { length: 120 }).notNull(),
-  category: varchar("category", { length: 50 }).notNull(), // futsal, badminton, mini_soccer, basket, dll
-  address: text("address").notNull(),
-  openHour: integer("open_hour").notNull().default(6), // misal 6 (06:00)
-  closeHour: integer("close_hour").notNull().default(23), // misal 23 (23:00)
-  imageUrl: text("image_url"),
-  imagePublicId: text("image_public_id"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-});
+export const venuesTable = pgTable(
+  "venues",
+  {
+    id: serial("id").primaryKey(),
+    ownerId: integer("owner_id")
+      .notNull()
+      .references(() => usersTable.id, { onDelete: "cascade" }),
+    name: varchar("name", { length: 120 }).notNull(),
+    category: varchar("category", { length: 50 }).notNull(), // futsal, badminton, mini_soccer, basket, dll
+    address: text("address").notNull(),
+    openHour: integer("open_hour").notNull().default(6), // misal 6 (06:00)
+    closeHour: integer("close_hour").notNull().default(23), // misal 23 (23:00)
+    imageUrl: text("image_url"),
+    imagePublicId: text("image_public_id"),
+    createdAt: timestamp("created_at").defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex("venues_owner_id_unique").on(table.ownerId)],
+);
 
 // 3. COURTS
 export const courtsTable = pgTable(

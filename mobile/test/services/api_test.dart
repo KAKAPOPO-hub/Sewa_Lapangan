@@ -54,7 +54,6 @@ void main() {
         'name': 'Venue test',
         'category': 'futsal',
         'address': 'Test address',
-        'pricePerHour': 100000,
         'openHour': 8,
         'closeHour': 22,
       });
@@ -70,6 +69,20 @@ void main() {
       expect(await ApiService.getSession(), isNull);
     },
   );
+
+  test('owner venue request uses the authenticated private endpoint', () async {
+    final client = _AuthApiClient();
+    ApiService.clientForTesting = client;
+    await ApiService.saveToken('owner.jwt.token');
+
+    await ApiService.getOwnerVenue();
+
+    expect(client.requests.single.url.path, '/api/venues/me');
+    expect(
+      client.requests.single.headers['Authorization'],
+      'Bearer owner.jwt.token',
+    );
+  });
 
   test('venue creation uses owner JWT and backend multipart fields', () async {
     final tempDirectory = await Directory.systemTemp.createTemp(
@@ -89,7 +102,6 @@ void main() {
         name: 'Court Central',
         category: 'futsal',
         address: 'Jl. Merdeka 1, Bandung',
-        pricePerHour: 150000,
         imagePath: image.path,
       );
 
@@ -100,7 +112,6 @@ void main() {
         'name': 'Court Central',
         'category': 'futsal',
         'address': 'Jl. Merdeka 1, Bandung',
-        'pricePerHour': '150000',
       });
       expect(request.files, hasLength(1));
       expect(request.files.single.field, 'image');

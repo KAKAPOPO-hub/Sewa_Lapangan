@@ -6,7 +6,11 @@ import {
   updateCourtSchema,
   upsertScheduleSchema,
 } from "./court.validation";
-import { intervalsOverlap } from "../utils/time";
+import {
+  getBookingConflicts,
+  intervalsOverlap,
+  isWithinVenueOperatingHours,
+} from "../utils/time";
 
 test("court input accepts valid data and rejects invalid price", () => {
   assert.equal(
@@ -77,4 +81,88 @@ test("booking overlap excludes bookings that only touch the requested time range
   assert.equal(intervalsOverlap(10 * 60, 11 * 60, 10 * 60 + 30, 12 * 60), true);
   assert.equal(intervalsOverlap(10 * 60, 11 * 60, 9 * 60, 10 * 60), false);
   assert.equal(intervalsOverlap(10 * 60, 11 * 60, 11 * 60, 12 * 60), false);
+});
+
+test("venue hours allow in-hours availability and reject closed times", () => {
+  assert.equal(isWithinVenueOperatingHours(8, 22, 9 * 60, 10 * 60), true);
+  assert.equal(isWithinVenueOperatingHours(8, 22, 7 * 60, 8 * 60), false);
+  assert.equal(isWithinVenueOperatingHours(8, 22, 21 * 60, 23 * 60), false);
+  assert.equal(isWithinVenueOperatingHours(8, 22, 22 * 60, 23 * 60), false);
+});
+
+test("active booking conflict is limited to the selected Court", () => {
+  const request = { start: 10 * 60, end: 11 * 60 };
+  const activeSameCourt = getBookingConflicts(
+    [
+      {
+        courtId: 7,
+        startHour: 10,
+        durationHours: 1,
+        status: "pending",
+      },
+    ],
+    7,
+    request.start,
+    request.end,
+  );
+  assert.deepEqual(activeSameCourt, {
+    hasCourtConflict: true,
+    hasUnassignedVenueConflict: false,
+  });
+
+  const otherCourt = getBookingConflicts(
+    [
+      {
+        courtId: 8,
+        startHour: 10,
+        durationHours: 1,
+        status: "paid",
+      },
+    ],
+    7,
+    request.start,
+    request.end,
+  );
+  assert.deepEqual(otherCourt, {
+    hasCourtConflict: false,
+    hasUnassignedVenueConflict: false,
+  });
+});
+
+test("cancelled bookings do not conflict, while legacy unassigned bookings do", () => {
+  const cancelledBooking = getBookingConflicts(
+    [
+      {
+        courtId: 7,
+        startHour: 10,
+        durationHours: 1,
+        status: "cancelled",
+      },
+    ],
+    7,
+    10 * 60,
+    11 * 60,
+  );
+  assert.deepEqual(cancelledBooking, {
+    hasCourtConflict: false,
+    hasUnassignedVenueConflict: false,
+  });
+
+  const legacyBooking = getBookingConflicts(
+    [
+      {
+        courtId: null,
+        startHour: 10,
+        durationHours: 1,
+        status: "paid",
+      },
+    ],
+    7,
+    10 * 60,
+    11 * 60,
+  );
+  assert.deepEqual(legacyBooking, {
+    hasCourtConflict: false,
+    hasUnassignedVenueConflict: true,
+  });
 });

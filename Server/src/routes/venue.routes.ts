@@ -6,6 +6,7 @@ import { uploadSingleImage } from "../middleware/upload.middleware";
 const venueRoutes = Router();
 
 venueRoutes.get("/", venueController.getAll);
+venueRoutes.get("/me", authenticate, requireOwner, venueController.getMine);
 venueRoutes.get("/:id", venueController.getById);
 venueRoutes.post(
   "/",

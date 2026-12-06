@@ -23,8 +23,16 @@ the JSON body. Update uses the same fields partially; Court status can be
 For an open day, send `{"isOpen":true,"openTime":"08:00","closeTime":"22:00"}`.
 For a closed day, send `{"isOpen":false}`.
 
-Availability only checks operating hours once a schedule exists for that day.
-The existing Booking table gains a nullable `court_id` reference (no duplicate
+Availability uses the Venue's `openHour` and `closeHour`; Court schedule rows
+do not affect availability. The current Venue model has one daily opening range
+and does not represent closed weekdays, so that range is applied every day.
+
+The Court schedule GET/PUT routes remain available for compatibility, but are
+legacy management endpoints and are not an availability source. Do not remove
+them or the `court_schedules` table until existing schedule data and clients
+have been reviewed.
+
+The existing Booking table has a nullable `court_id` reference (no duplicate
 Booking table). `pending` and `paid` bookings linked to the requested Court
 block availability; cancelled bookings do not. Existing bookings with no
 `court_id` are treated as conflicts for overlapping times at their Venue, with

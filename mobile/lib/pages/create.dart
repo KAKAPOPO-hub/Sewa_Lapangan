@@ -21,7 +21,6 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
   final _categoryController = TextEditingController();
   final _addressController = TextEditingController();
   final _cityController = TextEditingController();
-  final _priceController = TextEditingController();
   final _imagePicker = ImagePicker();
 
   late final Future<AuthSession?> _sessionFuture;
@@ -40,7 +39,6 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
     _categoryController.dispose();
     _addressController.dispose();
     _cityController.dispose();
-    _priceController.dispose();
     super.dispose();
   }
 
@@ -170,23 +168,6 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
                     }
                     if (value.trim().length > 50) {
                       return 'Kategori maksimal 50 karakter';
-                    }
-                    return null;
-                  },
-                ),
-                const SizedBox(height: 14),
-                TextFormField(
-                  controller: _priceController,
-                  keyboardType: TextInputType.number,
-                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                  decoration: const InputDecoration(
-                    labelText: 'Harga per Jam (Rp)',
-                    prefixIcon: Icon(Icons.payments_outlined),
-                  ),
-                  validator: (value) {
-                    final price = int.tryParse(value?.trim() ?? '');
-                    if (price == null || price <= 0) {
-                      return 'Masukkan harga per jam yang valid';
                     }
                     return null;
                   },
@@ -338,19 +319,11 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
         name: _nameController.text.trim(),
         category: _categoryController.text.trim(),
         address: city.isEmpty ? address : '$address, $city',
-        pricePerHour: int.parse(_priceController.text.trim()),
         imagePath: _selectedImage?.path,
       );
 
       if (!mounted) return;
-      _formKey.currentState?.reset();
-      _nameController.clear();
-      _categoryController.clear();
-      _addressController.clear();
-      _cityController.clear();
-      _priceController.clear();
-      setState(() => _selectedImage = null);
-      _showMessage('Venue berhasil dibuat.');
+      Navigator.of(context).pop(true);
     } on Exception catch (error) {
       if (!mounted) return;
       final message = error

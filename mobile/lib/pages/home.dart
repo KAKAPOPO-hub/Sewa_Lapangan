@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_floating_bottom_bar/flutter_floating_bottom_bar.dart';
 
 import 'create.dart';
+import 'owner_courts.dart';
 import '../services/api.dart';
 
 class HomePage extends StatefulWidget {
@@ -14,6 +15,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late Future<AuthSession?> _session;
   Future<List<_Venue>>? _venuesFuture;
+  Future<_Venue?>? _ownerVenueFuture;
   final _searchController = TextEditingController();
   final _searchFocusNode = FocusNode();
   final _searchFieldKey = GlobalKey();
@@ -65,7 +67,9 @@ class _HomePageState extends State<HomePage> {
         final title = _selectedTabIndex == 2
             ? 'Profil'
             : isOwner
-            ? 'Lapangan'
+            ? _selectedTabIndex == 1
+                  ? 'Kelola Court'
+                  : 'Dashboard'
             : _selectedTabIndex == 1
             ? 'Cari Venue'
             : 'COURT';
@@ -80,6 +84,12 @@ class _HomePageState extends State<HomePage> {
                   onPressed: _reloadVenues,
                   icon: const Icon(Icons.refresh),
                 ),
+              if (isOwner && _selectedTabIndex == 0)
+                IconButton(
+                  tooltip: 'Muat ulang Venue saya',
+                  onPressed: _reloadOwnerVenue,
+                  icon: const Icon(Icons.refresh),
+                ),
               IconButton(
                 tooltip: 'Keluar',
                 onPressed: _logout,
@@ -92,7 +102,12 @@ class _HomePageState extends State<HomePage> {
             selectedIndex: _selectedTabIndex,
             onDestinationSelected: (index) {
               if (isOwner && index == 1) {
-                _openCreateVenue();
+                setState(() => _selectedTabIndex = index);
+                _openOwnerCourtManagement().whenComplete(() {
+                  if (mounted) {
+                    setState(() => _selectedTabIndex = 0);
+                  }
+                });
               } else if (!isOwner && index == 1) {
                 _focusSearch();
               } else {
@@ -126,65 +141,167 @@ class _HomePageState extends State<HomePage> {
     });
   }
 
-  void _openCreateVenue() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => const CreateVenuePage(),
-      ),
+  Future<void> _openCreateVenue() async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(builder: (_) => const CreateVenuePage()),
     );
+    if (!mounted) return;
+    if (created == true) {
+      setState(() => _ownerVenueFuture = _fetchOwnerVenue());
+    }
+  }
+
+  Future<_Venue?> _fetchOwnerVenue() async {
+    final response = await ApiService.getOwnerVenue();
+    if (response is! Map<String, dynamic> || response['success'] != true) {
+      throw const FormatException('Format response Venue Owner tidak valid');
+    }
+
+    final data = response['data'];
+    if (data is! Map || !data.containsKey('venue')) {
+      throw const FormatException('Data Venue Owner tidak ditemukan');
+    }
+
+    final venue = data['venue'];
+    if (venue == null) return null;
+    if (venue is! Map) {
+      throw const FormatException('Data Venue Owner tidak valid');
+    }
+    return _Venue.fromJson(Map<String, dynamic>.from(venue));
+  }
+
+  void _reloadOwnerVenue() {
+    setState(() => _ownerVenueFuture = _fetchOwnerVenue());
+  }
+
+  Future<void> _openOwnerCourtManagement() async {
+    try {
+      final venue = await (_ownerVenueFuture ??= _fetchOwnerVenue());
+      if (!mounted) return;
+
+      if (venue == null) {
+        await _openCreateVenue();
+        return;
+      }
+
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              OwnerCourtsPage(venueId: venue.id, venueName: venue.name),
+        ),
+      );
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Exception: ', '')),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Widget _buildOwnerHome(AuthSession? session) {
     final username = session?.user['username']?.toString() ?? 'Pengguna';
-    final email = session?.user['email']?.toString() ?? '';
+    _ownerVenueFuture ??= _fetchOwnerVenue();
 
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 480),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              const CircleAvatar(
-                radius: 36,
-                backgroundColor: Color(0xFFE5F2EB),
-                child: Icon(
-                  Icons.check_rounded,
-                  color: Color(0xFF176B4D),
-                  size: 36,
+    return FutureBuilder<_Venue?>(
+      future: _ownerVenueFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return _StateMessage(
+            icon: Icons.cloud_off_outlined,
+            title: 'Venue Owner gagal dimuat',
+            message: snapshot.error.toString(),
+            actionLabel: 'Muat ulang',
+            onAction: _reloadOwnerVenue,
+          );
+        }
+
+        final venue = snapshot.data;
+        if (venue == null) {
+          return Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 480),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(
+                      Icons.store_mall_directory_outlined,
+                      size: 52,
+                      color: Color(0xFF176B4D),
+                    ),
+                    const SizedBox(height: 16),
+                    Text(
+                      'Halo, $username',
+                      style: Theme.of(context).textTheme.headlineSmall,
+                    ),
+                    const SizedBox(height: 8),
+                    const Text(
+                      'Akun ini belum terhubung dengan Venue. Daftarkan Venue satu kali untuk memulai.',
+                      textAlign: TextAlign.center,
+                    ),
+                    const SizedBox(height: 20),
+                    FilledButton.icon(
+                      onPressed: _openCreateVenue,
+                      icon: const Icon(Icons.add_business_outlined),
+                      label: const Text('Daftarkan Venue'),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 20),
-              Text(
-                'Berhasil masuk, $username!',
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+            ),
+          );
+        }
+
+        return ListView(
+          padding: const EdgeInsets.all(24),
+          children: [
+            Text(
+              'Dashboard Owner',
+              style: Theme.of(
+                context,
+              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 16),
+            Card(
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Chip(label: Text('Venue Anda')),
+                    const SizedBox(height: 8),
+                    Text(
+                      venue.name,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(venue.category.replaceAll('_', ' ')),
+                    const SizedBox(height: 8),
+                    Text(venue.address),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Jam operasional: ${_formatHour(venue.openHour)}–${_formatHour(venue.closeHour)}',
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(email, style: Theme.of(context).textTheme.bodyLarge),
-              const SizedBox(height: 18),
-              const Chip(label: Text('Role: owner')),
-              const SizedBox(height: 18),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: _openCreateVenue,
-                  icon: const Icon(Icons.add_business_outlined),
-                  label: const Text('Create Venue'),
-                ),
-              ),
-              const SizedBox(height: 8),
-              const Text(
-                'Token login tersimpan di perangkat.',
-                style: TextStyle(color: Color(0xFF68736C)),
-              ),
-            ],
-          ),
-        ),
-      ),
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _openOwnerCourtManagement,
+              icon: const Icon(Icons.sports_tennis_outlined),
+              label: const Text('Kelola Court'),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -475,9 +592,9 @@ class _CourtFloatingBottomBar extends StatelessWidget {
               label: Text('Dashboard'),
             ),
             BottomBarItem(
-              icon: Icon(Icons.add_business_outlined),
-              selectedIcon: Icon(Icons.add_business),
-              label: Text('Create'),
+              icon: Icon(Icons.sports_tennis_outlined),
+              selectedIcon: Icon(Icons.sports_tennis),
+              label: Text('Court'),
             ),
             BottomBarItem(
               icon: Icon(Icons.person_outline),
@@ -585,16 +702,6 @@ class _VenueCard extends StatelessWidget {
                       ],
                     ),
                     const Spacer(),
-                    Text(
-                      '${_formatPrice(venue.pricePerHour)} / jam',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF064E3B),
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
                     Align(
                       alignment: Alignment.centerRight,
                       child: TextButton.icon(
@@ -695,12 +802,6 @@ class _VenueDetailPageState extends State<_VenueDetailPage> {
                       icon: Icons.location_on_outlined,
                       label: 'Alamat',
                       value: venue.address,
-                    ),
-                    const SizedBox(height: 14),
-                    _VenueDetailRow(
-                      icon: Icons.payments_outlined,
-                      label: 'Harga per jam',
-                      value: _formatPrice(venue.pricePerHour),
                     ),
                     const SizedBox(height: 14),
                     _VenueDetailRow(
@@ -843,7 +944,6 @@ class _Venue {
     required this.name,
     required this.category,
     required this.address,
-    required this.pricePerHour,
     required this.openHour,
     required this.closeHour,
     required this.imageUrl,
@@ -853,7 +953,6 @@ class _Venue {
   final String name;
   final String category;
   final String address;
-  final int pricePerHour;
   final int openHour;
   final int closeHour;
   final String? imageUrl;
@@ -869,7 +968,6 @@ class _Venue {
       name: _requiredString(json, 'name'),
       category: _requiredString(json, 'category'),
       address: _requiredString(json, 'address'),
-      pricePerHour: _requiredInt(json, 'pricePerHour'),
       openHour: _requiredInt(json, 'openHour'),
       closeHour: _requiredInt(json, 'closeHour'),
       imageUrl: imageUrl as String?,
@@ -888,15 +986,6 @@ class _Venue {
     if (value is String) return value;
     throw FormatException('Field venue "$key" tidak valid');
   }
-}
-
-String _formatPrice(int price) {
-  final digits = price.toString();
-  final formatted = digits.replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+(?!\d))'),
-    (_) => '.',
-  );
-  return 'Rp $formatted';
 }
 
 String _formatHour(int hour) => '${hour.toString().padLeft(2, '0')}:00';

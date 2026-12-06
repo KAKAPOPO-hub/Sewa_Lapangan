@@ -161,7 +161,6 @@ class ApiService {
     required String name,
     required String category,
     required String address,
-    required int pricePerHour,
     String? imagePath,
   }) async {
     final token = await getToken();
@@ -176,7 +175,6 @@ class ApiService {
         'name': name,
         'category': category,
         'address': address,
-        'pricePerHour': pricePerHour.toString(),
       });
 
     if (imagePath != null) {
@@ -206,6 +204,8 @@ class ApiService {
     );
     return _handleResponse(response);
   }
+
+  static Future<dynamic> getOwnerVenue() => get('/venues/me');
 
   static Future<dynamic> post(
     String endpoint,

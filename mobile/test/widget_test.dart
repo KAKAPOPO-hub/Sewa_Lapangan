@@ -84,10 +84,10 @@ void main() {
     expect(find.text('Court Merdeka'), findsOneWidget);
     expect(find.byType(GridView), findsOneWidget);
     expect(find.byType(BottomBar), findsOneWidget);
-    expect(find.text('Search'), findsOneWidget);
+    expect(find.text('Search'), findsWidgets);
     expect(client.requests.first.path, '/api/venues');
 
-    await tester.tap(find.text('Search'));
+    await tester.tap(find.text('Search').first);
     await tester.pumpAndSettle();
     expect(find.text('Cari Venue'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'alamat tidak ada');
@@ -105,9 +105,60 @@ void main() {
 
     await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Profil'));
+    await tester.tap(find.text('Profil').first);
     await tester.pumpAndSettle();
     expect(find.text('tester@example.com'), findsOneWidget);
+  });
+
+  testWidgets('owner dashboard loads its venue and opens its Court list', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = _HomeApiClient();
+    ApiService.clientForTesting = client;
+    await ApiService.saveToken('owner.jwt.token');
+    await ApiService.saveUser({
+      'username': 'owner',
+      'email': 'owner@example.com',
+      'role': 'owner',
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Court Merdeka'), findsOneWidget);
+    expect(find.text('Daftarkan Venue'), findsNothing);
+    expect(client.requests.first.path, '/api/venues/me');
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Kelola Court'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Court Owner 1'), findsOneWidget);
+    expect(client.requests.last.path, '/api/venues/7/courts');
+  });
+
+  testWidgets('owner without a venue sees the one-time setup action', (
+    WidgetTester tester,
+  ) async {
+    final client = _HomeApiClient(ownerVenueExists: false);
+    ApiService.clientForTesting = client;
+    await ApiService.saveToken('owner.jwt.token');
+    await ApiService.saveUser({
+      'username': 'owner',
+      'email': 'owner@example.com',
+      'role': 'owner',
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Daftarkan Venue'), findsOneWidget);
+    expect(find.text('Create Venue'), findsNothing);
+    expect(client.requests.single.path, '/api/venues/me');
   });
 
   testWidgets('create venue form is limited to owner sessions', (
@@ -123,6 +174,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: CreateVenuePage()));
     await tester.pumpAndSettle();
     expect(find.text('Nama Venue'), findsOneWidget);
+    expect(find.text('Harga per Jam (Rp)'), findsNothing);
     expect(find.text('Simpan Venue'), findsOneWidget);
 
     await ApiService.saveUser({
@@ -154,6 +206,9 @@ void main() {
 }
 
 class _HomeApiClient extends http.BaseClient {
+  _HomeApiClient({this.ownerVenueExists = true});
+
+  final bool ownerVenueExists;
   final List<Uri> requests = [];
 
   @override
@@ -161,13 +216,14 @@ class _HomeApiClient extends http.BaseClient {
     requests.add(request.url);
     final isVenueList = request.url.path == '/api/venues';
     final isVenueDetail = request.url.path == '/api/venues/7';
+    final isOwnerVenue = request.url.path == '/api/venues/me';
+    final isCourtList = request.url.path == '/api/venues/7/courts';
     final venue = {
       'id': 7,
       'ownerId': 42,
       'name': 'Court Merdeka',
       'category': 'futsal',
       'address': 'Jl. Merdeka, Bandung',
-      'pricePerHour': 150000,
       'openHour': 6,
       'closeHour': 23,
       'imageUrl': null,
@@ -188,11 +244,35 @@ class _HomeApiClient extends http.BaseClient {
             'message': 'Venue fetched successfully',
             'data': {'venue': venue},
           }
+        : isOwnerVenue
+        ? {
+            'success': true,
+            'message': 'Owner venue fetched successfully',
+            'data': {'venue': ownerVenueExists ? venue : null},
+          }
+        : isCourtList
+        ? {
+            'success': true,
+            'message': 'Courts fetched successfully',
+            'data': {
+              'courts': [
+                {
+                  'id': 3,
+                  'venueId': 7,
+                  'name': 'Court Owner 1',
+                  'sportType': 'futsal',
+                  'description': 'Court indoor',
+                  'pricePerHour': 100000,
+                  'status': 'active',
+                },
+              ],
+            },
+          }
         : {'success': false, 'message': 'Route tidak ditemukan'};
 
     return http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(body))),
-      isVenueList || isVenueDetail ? 200 : 404,
+      isVenueList || isVenueDetail || isOwnerVenue || isCourtList ? 200 : 404,
       request: request,
       headers: {'content-type': 'application/json'},
     );
