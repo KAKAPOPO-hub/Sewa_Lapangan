@@ -1,0 +1,34 @@
+# Court and schedule API
+
+All endpoints are mounted under `/api`. Owner mutations require a Bearer JWT
+with the `owner` role, and the authenticated owner must own the Court's Venue.
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/venues/:venueId/courts` | List Courts in a Venue |
+| POST | `/venues/:venueId/courts` | Create a Court |
+| GET | `/courts/:id` | Get Court detail |
+| PATCH | `/courts/:id` | Update a Court |
+| DELETE | `/courts/:id` | Deactivate a Court (soft delete) |
+| GET | `/courts/:courtId/schedules` | List a Court's weekly schedule |
+| PUT | `/courts/:courtId/schedules/:dayOfWeek` | Create or replace one day's schedule |
+| GET | `/courts/:courtId/availability?date=YYYY-MM-DD&startTime=HH:MM&endTime=HH:MM` | Check Court availability |
+
+Create a Venue without a price; pricing belongs to individual Courts. Create a
+Court with `name`, `sportType`, `pricePerHour`, and optional `description` in
+the JSON body. Update uses the same fields partially; Court status can be
+`active` or `inactive`.
+
+`dayOfWeek` uses JavaScript weekday numbering: Sunday `0` through Saturday `6`.
+For an open day, send `{"isOpen":true,"openTime":"08:00","closeTime":"22:00"}`.
+For a closed day, send `{"isOpen":false}`.
+
+Availability only checks operating hours once a schedule exists for that day.
+The existing Booking table gains a nullable `court_id` reference (no duplicate
+Booking table). `pending` and `paid` bookings linked to the requested Court
+block availability; cancelled bookings do not. Existing bookings with no
+`court_id` are treated as conflicts for overlapping times at their Venue, with
+`reason: "unassigned_venue_booking_conflict"` and
+`bookingConflictScope: "venue_legacy"` in the response. This prevents a false
+availability result while clearly identifying legacy bookings whose Court
+cannot be determined.

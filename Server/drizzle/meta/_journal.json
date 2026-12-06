@@ -8,6 +8,27 @@
       "when": 1796367312104,
       "tag": "0000_puzzling_puppet_master",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1796527083673,
+      "tag": "0001_court_schedule_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796527219616,
+      "tag": "0002_booking_court_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796536775454,
+      "tag": "0003_remove_venue_price",
+      "breakpoints": true
     }
   ]
 }
