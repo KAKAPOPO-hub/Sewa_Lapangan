@@ -11,6 +11,7 @@ import {
 import type { AuthRequest } from "../middleware/auth.middleware";
 import {
   availabilityQuerySchema,
+  bookedSlotsQuerySchema,
   createCourtSchema,
   idParamSchema,
   scheduleParamsSchema,
@@ -347,6 +348,61 @@ export class CourtController {
       });
     } catch (error) {
       return sendApiError(res, error, "Failed to save court schedule");
+    }
+  };
+
+  getBookedSlots = async (req: AuthRequest, res: Response) => {
+    try {
+      const { courtId } = courtIdParamSchema.parse(req.params);
+      const { date } = bookedSlotsQuerySchema.parse(req.query);
+      const result = await getCourtAndVenue(courtId);
+      if (!result) {
+        return res.status(404).json({
+          success: false,
+          message: "Court not found",
+        });
+      }
+
+      const bookings = await db
+        .select({
+          courtId: bookingsTable.courtId,
+          startHour: bookingsTable.startHour,
+          durationHours: bookingsTable.durationHours,
+        })
+        .from(bookingsTable)
+        .where(
+          and(
+            eq(bookingsTable.venueId, result.venue.id),
+            eq(bookingsTable.bookingDate, date),
+            inArray(bookingsTable.status, ["pending", "paid"]),
+          ),
+        );
+
+      const slots = bookings
+        .filter(
+          (booking) =>
+            booking.courtId === result.court.id || booking.courtId === null,
+        )
+        .flatMap((booking) =>
+          Array.from({ length: booking.durationHours }, (_, index) => {
+            const startHour = booking.startHour + index;
+            return {
+              startHour,
+              endHour: startHour + 1,
+              scope: booking.courtId === null ? "venue" : "court",
+            };
+          }),
+        )
+        .filter((slot) => slot.startHour >= 0 && slot.endHour <= 24)
+        .sort((left, right) => left.startHour - right.startHour);
+
+      return res.status(200).json({
+        success: true,
+        message: "Booked slots fetched successfully",
+        data: { slots },
+      });
+    } catch (error) {
+      return sendApiError(res, error, "Failed to fetch booked slots");
     }
   };
 

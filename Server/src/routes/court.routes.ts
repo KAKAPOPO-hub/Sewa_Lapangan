@@ -40,5 +40,9 @@ courtRoutes.get(
   "/courts/:courtId/availability",
   courtController.checkAvailability,
 );
+courtRoutes.get(
+  "/courts/:courtId/booked-slots",
+  courtController.getBookedSlots,
+);
 
 export default courtRoutes;

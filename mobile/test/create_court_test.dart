@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:mobile/pages/court_detail.dart';
 import 'package:mobile/pages/create_court.dart';
 import 'package:mobile/pages/owner_courts.dart';
 import 'package:mobile/services/api.dart';
@@ -83,7 +84,7 @@ void main() {
 
     expect(find.text('Detail Court'), findsOneWidget);
     expect(find.text('Jenis olahraga: badminton'), findsOneWidget);
-    expect(find.text('Harga per jam: Rp 80000'), findsOneWidget);
+    expect(find.text('Harga per jam: Rp 80,000'), findsOneWidget);
     expect(find.text('Court A description'), findsOneWidget);
     expect(
       client.requests.any(
@@ -92,6 +93,41 @@ void main() {
       ),
       isTrue,
     );
+  });
+
+  testWidgets('User can open booking form from Court detail', (tester) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = _OwnerCourtsApiClient();
+    ApiService.clientForTesting = client;
+    await ApiService.saveToken('user.jwt.token');
+    await ApiService.saveUser({
+      'username': 'user',
+      'email': 'user@example.com',
+      'role': 'user',
+    });
+
+    await tester.pumpWidget(
+      const MaterialApp(home: CourtDetailPage(courtId: 3)),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Booking Sekarang'), findsOneWidget);
+    await tester.tap(find.text('Booking Sekarang'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Booking Lapangan'), findsOneWidget);
+    expect(find.text('Konfirmasi Booking'), findsOneWidget);
+    expect(find.text('Waktu bermain'), findsOneWidget);
+    expect(find.text('Pilihan: 08:00 - 09:00'), findsOneWidget);
+    await tester.tap(find.text('Konfirmasi Booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Payment'), findsOneWidget);
+    expect(find.text('Booking berhasil dibuat'), findsOneWidget);
+    expect(find.text('Waktu'), findsOneWidget);
   });
 
   testWidgets('Owner can edit and deactivate a Court from the list', (
@@ -168,7 +204,43 @@ class _OwnerCourtsApiClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     requests.add(request);
     Map<String, dynamic> body;
-    if (request.method == 'PATCH') {
+    if (request.url.path == '/api/courts/3/booked-slots') {
+      final bookedSlots = [
+        {'startHour': 15, 'endHour': 16, 'scope': 'court'},
+      ];
+      body = {
+        'success': true,
+        'data': {'slots': bookedSlots},
+      };
+    } else if (request.url.path == '/api/courts/3/availability') {
+      final startTime = request.url.queryParameters['startTime'];
+      final endTime = request.url.queryParameters['endTime'];
+      final date = request.url.queryParameters['date'];
+      final available =
+          !(date == '2026-12-06' && startTime == '15:00' && endTime == '16:00');
+      body = {
+        'success': true,
+        'data': {'available': available},
+      };
+    } else if (request.method == 'POST' &&
+        request.url.path == '/api/bookings') {
+      final payload =
+          jsonDecode((request as http.Request).body) as Map<String, dynamic>;
+      body = {
+        'success': true,
+        'data': {
+          'booking': {
+            'id': 99,
+            'courtId': payload['court_id'],
+            'bookingDate': payload['booking_date'],
+            'startHour': payload['start_hour'],
+            'durationHours': payload['duration_hours'],
+            'totalPrice': 80000 * (payload['duration_hours'] as int),
+            'status': 'pending',
+          },
+        },
+      };
+    } else if (request.method == 'PATCH') {
       court.addAll(
         jsonDecode((request as http.Request).body) as Map<String, dynamic>,
       );

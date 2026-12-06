@@ -3,7 +3,9 @@ import 'package:flutter_floating_bottom_bar/flutter_floating_bottom_bar.dart';
 
 import 'create.dart';
 import 'owner_courts.dart';
+import 'court_detail.dart';
 import '../services/api.dart';
+import '../utils/price_format.dart';
 
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
@@ -14,7 +16,7 @@ class HomePage extends StatefulWidget {
 
 class _HomePageState extends State<HomePage> {
   late Future<AuthSession?> _session;
-  Future<List<_Venue>>? _venuesFuture;
+  Future<List<_Court>>? _courtsFuture;
   Future<_Venue?>? _ownerVenueFuture;
   final _searchController = TextEditingController();
   final _searchFocusNode = FocusNode();
@@ -71,7 +73,7 @@ class _HomePageState extends State<HomePage> {
                   ? 'Kelola Court'
                   : 'Dashboard'
             : _selectedTabIndex == 1
-            ? 'Cari Venue'
+            ? 'Cari Lapangan'
             : 'COURT';
 
         return Scaffold(
@@ -80,8 +82,8 @@ class _HomePageState extends State<HomePage> {
             actions: [
               if (!isOwner && _selectedTabIndex != 2)
                 IconButton(
-                  tooltip: 'Muat ulang venue',
-                  onPressed: _reloadVenues,
+                  tooltip: 'Muat ulang lapangan',
+                  onPressed: _reloadCourts,
                   icon: const Icon(Icons.refresh),
                 ),
               if (isOwner && _selectedTabIndex == 0)
@@ -355,18 +357,18 @@ class _HomePageState extends State<HomePage> {
   }
 
   Widget _buildUserHome(AuthSession? session) {
-    _venuesFuture ??= _fetchVenues();
+    _courtsFuture ??= _fetchCourts();
 
     final username = session?.user['username']?.toString() ?? 'Pengguna';
     final role = session?.user['role']?.toString() ?? 'user';
 
-    return FutureBuilder<List<_Venue>>(
-      future: _venuesFuture,
+    return FutureBuilder<List<_Court>>(
+      future: _courtsFuture,
       builder: (context, snapshot) {
-        final venues = snapshot.data ?? const <_Venue>[];
+        final courts = snapshot.data ?? const <_Court>[];
         final categories =
-            venues.map((venue) => venue.category).toSet().toList()..sort();
-        final filteredVenues = venues.where(_matchesSearch).toList();
+            courts.map((court) => court.sportType).toSet().toList()..sort();
+        final filteredCourts = courts.where(_matchesCourtSearch).toList();
 
         return ListView(
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
@@ -397,8 +399,8 @@ class _HomePageState extends State<HomePage> {
               onChanged: (_) => setState(() {}),
               textInputAction: TextInputAction.search,
               decoration: InputDecoration(
-                labelText: 'Cari venue',
-                hintText: 'Nama atau alamat venue',
+                labelText: 'Cari lapangan',
+                hintText: 'Nama lapangan, jenis olahraga, atau lokasi',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchController.text.isEmpty
                     ? null
@@ -453,7 +455,7 @@ class _HomePageState extends State<HomePage> {
             ],
             const SizedBox(height: 24),
             Text(
-              'Daftar venue',
+              'Daftar lapangan',
               style: Theme.of(
                 context,
               ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
@@ -467,23 +469,23 @@ class _HomePageState extends State<HomePage> {
             else if (snapshot.hasError)
               _StateMessage(
                 icon: Icons.cloud_off_outlined,
-                title: 'Venue gagal dimuat',
+                title: 'Lapangan gagal dimuat',
                 message: snapshot.error.toString(),
                 actionLabel: 'Muat ulang',
-                onAction: _reloadVenues,
+                onAction: _reloadCourts,
               )
-            else if (venues.isEmpty)
+            else if (courts.isEmpty)
               _StateMessage(
                 icon: Icons.sports_tennis_outlined,
-                title: 'Belum ada venue',
-                message: 'Venue yang tersedia akan muncul di sini.',
+                title: 'Belum ada lapangan',
+                message: 'Lapangan yang tersedia akan muncul di sini.',
                 actionLabel: 'Muat ulang',
-                onAction: _reloadVenues,
+                onAction: _reloadCourts,
               )
-            else if (filteredVenues.isEmpty)
+            else if (filteredCourts.isEmpty)
               _StateMessage(
                 icon: Icons.search_off,
-                title: 'Venue tidak ditemukan',
+                title: 'Lapangan tidak ditemukan',
                 message: 'Coba kata kunci atau kategori yang berbeda.',
                 actionLabel: 'Hapus filter',
                 onAction: () {
@@ -495,19 +497,18 @@ class _HomePageState extends State<HomePage> {
               GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
-                gridDelegate:
-                    const SliverGridDelegateWithMaxCrossAxisExtent(
-                      maxCrossAxisExtent: 240,
-                      mainAxisExtent: 320,
-                      crossAxisSpacing: 12,
-                      mainAxisSpacing: 12,
-                    ),
-                itemCount: filteredVenues.length,
+                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                  maxCrossAxisExtent: 240,
+                  mainAxisExtent: 320,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                ),
+                itemCount: filteredCourts.length,
                 itemBuilder: (context, index) {
-                  final venue = filteredVenues[index];
-                  return _VenueCard(
-                    venue: venue,
-                    onTap: () => _openVenue(venue),
+                  final court = filteredCourts[index];
+                  return _CourtCard(
+                    court: court,
+                    onTap: () => _openCourt(court),
                   );
                 },
               ),
@@ -517,18 +518,20 @@ class _HomePageState extends State<HomePage> {
     );
   }
 
-  bool _matchesSearch(_Venue venue) {
+  bool _matchesCourtSearch(_Court court) {
     final query = _searchController.text.trim().toLowerCase();
     final matchesText =
         query.isEmpty ||
-        venue.name.toLowerCase().contains(query) ||
-        venue.address.toLowerCase().contains(query);
+        court.name.toLowerCase().contains(query) ||
+        court.sportType.toLowerCase().contains(query) ||
+        court.venueName.toLowerCase().contains(query) ||
+        court.venueAddress.toLowerCase().contains(query);
     final matchesCategory =
-        _selectedCategory == null || venue.category == _selectedCategory;
+        _selectedCategory == null || court.sportType == _selectedCategory;
     return matchesText && matchesCategory;
   }
 
-  Future<List<_Venue>> _fetchVenues() async {
+  Future<List<_Court>> _fetchCourts() async {
     final response = await ApiService.get('/venues');
     if (response is! Map<String, dynamic> || response['success'] != true) {
       throw const FormatException('Format response daftar venue tidak valid');
@@ -539,25 +542,54 @@ class _HomePageState extends State<HomePage> {
       throw const FormatException('Data daftar venue tidak ditemukan');
     }
 
-    return (data['venues'] as List).map((item) {
+    final venues = (data['venues'] as List).map((item) {
       if (item is! Map) {
         throw const FormatException('Data venue tidak valid');
       }
       return _Venue.fromJson(Map<String, dynamic>.from(item));
     }).toList();
+
+    final courts = <_Court>[];
+    for (final venue in venues) {
+      final courtResponse = await ApiService.get('/venues/${venue.id}/courts');
+      if (courtResponse is! Map<String, dynamic> ||
+          courtResponse['success'] != true) {
+        throw const FormatException(
+          'Format response daftar lapangan tidak valid',
+        );
+      }
+      final courtData = courtResponse['data'];
+      if (courtData is! Map || courtData['courts'] is! List) {
+        throw const FormatException('Data daftar lapangan tidak ditemukan');
+      }
+
+      for (final item in courtData['courts'] as List) {
+        if (item is! Map) {
+          throw const FormatException('Data lapangan tidak valid');
+        }
+        courts.add(
+          _Court.fromJson(
+            Map<String, dynamic>.from(item),
+            venueName: venue.name,
+            venueAddress: venue.address,
+          ),
+        );
+      }
+    }
+    return courts;
   }
 
-  void _reloadVenues() {
+  void _reloadCourts() {
     setState(() {
       _selectedCategory = null;
-      _venuesFuture = _fetchVenues();
+      _courtsFuture = _fetchCourts();
     });
   }
 
-  void _openVenue(_Venue venue) {
+  void _openCourt(_Court court) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => _VenueDetailPage(venueId: venue.id),
+        builder: (_) => CourtDetailPage(courtId: court.id),
       ),
     );
   }
@@ -608,10 +640,7 @@ class _CourtFloatingBottomBar extends StatelessWidget {
               selectedIcon: Icon(Icons.home),
               label: Text('Home'),
             ),
-            BottomBarItem(
-              icon: Icon(Icons.search),
-              label: Text('Search'),
-            ),
+            BottomBarItem(icon: Icon(Icons.search), label: Text('Cari')),
             BottomBarItem(
               icon: Icon(Icons.person_outline),
               selectedIcon: Icon(Icons.person),
@@ -637,10 +666,10 @@ class _CourtFloatingBottomBar extends StatelessWidget {
   }
 }
 
-class _VenueCard extends StatelessWidget {
-  const _VenueCard({required this.venue, required this.onTap});
+class _CourtCard extends StatelessWidget {
+  const _CourtCard({required this.court, required this.onTap});
 
-  final _Venue venue;
+  final _Court court;
   final VoidCallback onTap;
 
   @override
@@ -653,7 +682,7 @@ class _VenueCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _VenuePhoto(url: venue.imageUrl, height: 116),
+            _CourtPhoto(url: court.imageUrl, height: 116),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
@@ -661,7 +690,7 @@ class _VenueCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      venue.name,
+                      court.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: Theme.of(context).textTheme.titleSmall?.copyWith(
@@ -670,7 +699,7 @@ class _VenueCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      venue.category.replaceAll('_', ' '),
+                      court.sportType.replaceAll('_', ' '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -678,28 +707,23 @@ class _VenueCard extends StatelessWidget {
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Icon(
-                          Icons.location_on_outlined,
-                          size: 16,
-                          color: Color(0xFF68736C),
-                        ),
-                        const SizedBox(width: 4),
-                        Expanded(
-                          child: Text(
-                            venue.address,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFF68736C),
-                              fontSize: 12,
-                            ),
-                          ),
-                        ),
-                      ],
+                    const SizedBox(height: 4),
+                    Text(
+                      court.venueName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF68736C),
+                        fontSize: 12,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Rp ${formatPrice(court.pricePerHour)}/jam',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: const Color(0xFF064E3B),
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     const Spacer(),
                     Align(
@@ -713,7 +737,7 @@ class _VenueCard extends StatelessWidget {
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
                         icon: const Icon(Icons.arrow_forward, size: 16),
-                        label: const Text('Lihat detail'),
+                        label: const Text('Lihat lapangan'),
                       ),
                     ),
                   ],
@@ -727,135 +751,8 @@ class _VenueCard extends StatelessWidget {
   }
 }
 
-class _VenueDetailPage extends StatefulWidget {
-  const _VenueDetailPage({required this.venueId});
-
-  final int venueId;
-
-  @override
-  State<_VenueDetailPage> createState() => _VenueDetailPageState();
-}
-
-class _VenueDetailPageState extends State<_VenueDetailPage> {
-  late Future<_Venue> _venueFuture;
-
-  @override
-  void initState() {
-    super.initState();
-    _venueFuture = _fetchVenue();
-  }
-
-  Future<_Venue> _fetchVenue() async {
-    final response = await ApiService.get('/venues/${widget.venueId}');
-    if (response is! Map<String, dynamic> || response['success'] != true) {
-      throw const FormatException('Format response detail venue tidak valid');
-    }
-
-    final data = response['data'];
-    if (data is! Map || data['venue'] is! Map) {
-      throw const FormatException('Data detail venue tidak ditemukan');
-    }
-    return _Venue.fromJson(Map<String, dynamic>.from(data['venue'] as Map));
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Detail Venue')),
-      body: FutureBuilder<_Venue>(
-        future: _venueFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return _StateMessage(
-              icon: Icons.cloud_off_outlined,
-              title: 'Detail venue gagal dimuat',
-              message: snapshot.error.toString(),
-              actionLabel: 'Muat ulang',
-              onAction: () {
-                setState(() => _venueFuture = _fetchVenue());
-              },
-            );
-          }
-
-          final venue = snapshot.data!;
-          return ListView(
-            padding: const EdgeInsets.only(bottom: 24),
-            children: [
-              _VenuePhoto(url: venue.imageUrl, height: 250),
-              Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      venue.name,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                    const SizedBox(height: 6),
-                    Chip(label: Text(venue.category.replaceAll('_', ' '))),
-                    const SizedBox(height: 16),
-                    _VenueDetailRow(
-                      icon: Icons.location_on_outlined,
-                      label: 'Alamat',
-                      value: venue.address,
-                    ),
-                    const SizedBox(height: 14),
-                    _VenueDetailRow(
-                      icon: Icons.schedule_outlined,
-                      label: 'Jam operasional',
-                      value:
-                          '${_formatHour(venue.openHour)} - ${_formatHour(venue.closeHour)}',
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
-class _VenueDetailRow extends StatelessWidget {
-  const _VenueDetailRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
-
-  final IconData icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Icon(icon, color: const Color(0xFF176B4D)),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(label, style: Theme.of(context).textTheme.labelLarge),
-              const SizedBox(height: 3),
-              Text(value, style: Theme.of(context).textTheme.bodyLarge),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _VenuePhoto extends StatelessWidget {
-  const _VenuePhoto({required this.url, required this.height});
+class _CourtPhoto extends StatelessWidget {
+  const _CourtPhoto({required this.url, required this.height});
 
   final String? url;
   final double height;
@@ -864,26 +761,31 @@ class _VenuePhoto extends StatelessWidget {
   Widget build(BuildContext context) {
     final imageUrl = url?.trim();
     if (imageUrl == null || imageUrl.isEmpty) {
-      return _placeholder();
+      return Container(
+        height: height,
+        color: const Color(0xFFE5F2EB),
+        alignment: Alignment.center,
+        child: const Icon(
+          Icons.sports_tennis,
+          size: 48,
+          color: Color(0xFF176B4D),
+        ),
+      );
     }
     return Image.network(
       imageUrl,
       height: height,
       width: double.infinity,
       fit: BoxFit.cover,
-      errorBuilder: (context, error, stackTrace) => _placeholder(),
-    );
-  }
-
-  Widget _placeholder() {
-    return Container(
-      height: height,
-      color: const Color(0xFFE5F2EB),
-      alignment: Alignment.center,
-      child: const Icon(
-        Icons.sports_soccer,
-        size: 48,
-        color: Color(0xFF176B4D),
+      errorBuilder: (context, error, stackTrace) => Container(
+        height: height,
+        color: const Color(0xFFE5F2EB),
+        alignment: Alignment.center,
+        child: const Icon(
+          Icons.sports_tennis,
+          size: 48,
+          color: Color(0xFF176B4D),
+        ),
       ),
     );
   }
@@ -935,6 +837,70 @@ class _StateMessage extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+class _Court {
+  const _Court({
+    required this.id,
+    required this.name,
+    required this.sportType,
+    required this.pricePerHour,
+    required this.status,
+    required this.imageUrl,
+    required this.venueName,
+    required this.venueAddress,
+  });
+
+  final int id;
+  final String name;
+  final String sportType;
+  final int pricePerHour;
+  final String status;
+  final String? imageUrl;
+  final String venueName;
+  final String venueAddress;
+
+  factory _Court.fromJson(
+    Map<String, dynamic> json, {
+    required String venueName,
+    required String venueAddress,
+  }) {
+    final imageUrl = json['imageUrl'];
+    if (imageUrl != null && imageUrl is! String) {
+      throw const FormatException('URL foto lapangan tidak valid');
+    }
+
+    return _Court(
+      id: _requiredInt(json, 'id'),
+      name: _requiredString(json, 'name'),
+      sportType: _requiredString(json, 'sportType'),
+      pricePerHour: _requiredInt(json, 'pricePerHour'),
+      status: _optionalString(json, 'status') ?? 'active',
+      imageUrl: imageUrl as String?,
+      venueName: venueName,
+      venueAddress: venueAddress,
+    );
+  }
+
+  static int _requiredInt(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    throw FormatException('Field lapangan "$key" tidak valid');
+  }
+
+  static String _requiredString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value is String) return value;
+    throw FormatException('Field lapangan "$key" tidak valid');
+  }
+
+  static String? _optionalString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value == null) return null;
+    if (value is String) return value;
+    throw FormatException('Field lapangan "$key" tidak valid');
   }
 }
 

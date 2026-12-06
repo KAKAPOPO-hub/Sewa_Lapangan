@@ -4,6 +4,7 @@ import 'create_court.dart';
 import 'court_detail.dart';
 import 'edit_court.dart';
 import '../services/api.dart';
+import '../utils/price_format.dart';
 
 class OwnerCourtsPage extends StatefulWidget {
   const OwnerCourtsPage({
@@ -220,7 +221,7 @@ class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
                             ),
                       title: Text(court.name),
                       subtitle: Text(
-                        '${court.sportType} · Rp ${court.pricePerHour}/jam',
+                        '${court.sportType} · Rp ${formatPrice(court.pricePerHour)}/jam',
                       ),
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,

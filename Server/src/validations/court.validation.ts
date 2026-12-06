@@ -76,6 +76,10 @@ export const availabilityQuerySchema = z
     },
   );
 
+export const bookedSlotsQuerySchema = z.object({
+  date: z.string().refine(validDate, "date must be a valid YYYY-MM-DD date"),
+});
+
 export const idParamSchema = z.object({
   id: z.coerce.number().int().positive(),
 });

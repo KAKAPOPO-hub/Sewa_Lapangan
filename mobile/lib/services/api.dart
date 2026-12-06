@@ -264,6 +264,44 @@ class ApiService {
     return _responseData(await get('/courts/$courtId'), 'Detail Court');
   }
 
+  static Future<Map<String, dynamic>> createBooking({
+    required int courtId,
+    required String bookingDate,
+    required int startHour,
+    required int durationHours,
+  }) async {
+    final response = await post('/bookings', {
+      'court_id': courtId,
+      'booking_date': bookingDate,
+      'start_hour': startHour,
+      'duration_hours': durationHours,
+    });
+    return _responseData(response, 'Pembuatan booking');
+  }
+
+  static Future<Map<String, dynamic>> checkCourtAvailability({
+    required int courtId,
+    required String date,
+    required int startHour,
+    required int endHour,
+  }) async {
+    final startTime = '${startHour.toString().padLeft(2, '0')}:00';
+    final endTime = '${endHour.toString().padLeft(2, '0')}:00';
+    final response = await get(
+      '/courts/$courtId/availability'
+      '?date=$date&startTime=$startTime&endTime=$endTime',
+    );
+    return _responseData(response, 'Pengecekan ketersediaan');
+  }
+
+  static Future<Map<String, dynamic>> getBookedSlots({
+    required int courtId,
+    required String date,
+  }) async {
+    final response = await get('/courts/$courtId/booked-slots?date=$date');
+    return _responseData(response, 'Pengambilan slot booked');
+  }
+
   static Future<Map<String, dynamic>> deleteCourt(int courtId) async {
     return _responseData(await delete('/courts/$courtId'), 'Penghapusan Court');
   }

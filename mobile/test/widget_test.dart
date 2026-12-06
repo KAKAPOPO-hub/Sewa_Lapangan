@@ -81,27 +81,27 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Role: community'), findsOneWidget);
-    expect(find.text('Court Merdeka'), findsOneWidget);
+    expect(find.text('Court Owner 1'), findsOneWidget);
     expect(find.byType(GridView), findsOneWidget);
     expect(find.byType(BottomBar), findsOneWidget);
-    expect(find.text('Search'), findsWidgets);
+    expect(find.text('Cari'), findsWidgets);
     expect(client.requests.first.path, '/api/venues');
 
-    await tester.tap(find.text('Search').first);
+    await tester.tap(find.text('Cari').first);
     await tester.pumpAndSettle();
-    expect(find.text('Cari Venue'), findsOneWidget);
+    expect(find.text('Cari Lapangan'), findsOneWidget);
     await tester.enterText(find.byType(TextField), 'alamat tidak ada');
     await tester.pumpAndSettle();
-    expect(find.text('Venue tidak ditemukan'), findsOneWidget);
+    expect(find.text('Lapangan tidak ditemukan'), findsOneWidget);
 
     await tester.tap(find.text('Hapus filter'));
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Lihat detail'));
-    await tester.tap(find.text('Lihat detail'));
+    await tester.ensureVisible(find.text('Lihat lapangan'));
+    await tester.tap(find.text('Lihat lapangan'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Detail Venue'), findsOneWidget);
-    expect(client.requests.last.path, '/api/venues/7');
+    expect(find.text('Detail Court'), findsOneWidget);
+    expect(client.requests.last.path, '/api/courts/3');
 
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -218,6 +218,7 @@ class _HomeApiClient extends http.BaseClient {
     final isVenueDetail = request.url.path == '/api/venues/7';
     final isOwnerVenue = request.url.path == '/api/venues/me';
     final isCourtList = request.url.path == '/api/venues/7/courts';
+    final isCourtDetail = request.url.path == '/api/courts/3';
     final venue = {
       'id': 7,
       'ownerId': 42,
@@ -268,11 +269,34 @@ class _HomeApiClient extends http.BaseClient {
               ],
             },
           }
+        : isCourtDetail
+        ? {
+            'success': true,
+            'message': 'Court fetched successfully',
+            'data': {
+              'court': {
+                'id': 3,
+                'venueId': 7,
+                'name': 'Court Owner 1',
+                'sportType': 'futsal',
+                'description': 'Court indoor',
+                'pricePerHour': 100000,
+                'status': 'active',
+                'imageUrl': null,
+              },
+            },
+          }
         : {'success': false, 'message': 'Route tidak ditemukan'};
 
     return http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(body))),
-      isVenueList || isVenueDetail || isOwnerVenue || isCourtList ? 200 : 404,
+      isVenueList ||
+              isVenueDetail ||
+              isOwnerVenue ||
+              isCourtList ||
+              isCourtDetail
+          ? 200
+          : 404,
       request: request,
       headers: {'content-type': 'application/json'},
     );
