@@ -171,11 +171,7 @@ class ApiService {
     final request = http.MultipartRequest('POST', _uri('/venues'))
       ..headers['Accept'] = 'application/json'
       ..headers['Authorization'] = 'Bearer $token'
-      ..fields.addAll({
-        'name': name,
-        'category': category,
-        'address': address,
-      });
+      ..fields.addAll({'name': name, 'category': category, 'address': address});
 
     if (imagePath != null) {
       final mimeType = lookupMimeType(imagePath);
@@ -195,6 +191,81 @@ class ApiService {
     final streamedResponse = await _client.send(request);
     final response = await http.Response.fromStream(streamedResponse);
     _responseData(_handleResponse(response), 'Pembuatan venue');
+  }
+
+  static Future<Map<String, dynamic>> createCourt({
+    required int venueId,
+    required String name,
+    required String sportType,
+    required int pricePerHour,
+    required String imagePath,
+    String? description,
+  }) async {
+    final token = await getToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Sesi login tidak ditemukan. Silakan login kembali.');
+    }
+
+    final mimeType = lookupMimeType(imagePath);
+    if (mimeType == null || !mimeType.startsWith('image/')) {
+      throw Exception('Format gambar Court tidak dikenali.');
+    }
+
+    final request =
+        http.MultipartRequest('POST', _uri('/venues/$venueId/courts'))
+          ..headers['Accept'] = 'application/json'
+          ..headers['Authorization'] = 'Bearer $token'
+          ..fields.addAll({
+            'name': name,
+            'sportType': sportType,
+            'pricePerHour': pricePerHour.toString(),
+            if (description != null && description.trim().isNotEmpty)
+              'description': description.trim(),
+          })
+          ..files.add(
+            await http.MultipartFile.fromPath(
+              'image',
+              imagePath,
+              contentType: MediaType.parse(mimeType),
+            ),
+          );
+
+    final streamedResponse = await _client.send(request);
+    final response = await http.Response.fromStream(streamedResponse);
+    return _responseData(_handleResponse(response), 'Pembuatan Court');
+  }
+
+  static Future<Map<String, dynamic>> updateCourt({
+    required int courtId,
+    required String name,
+    required String sportType,
+    required int pricePerHour,
+    required String status,
+    String? description,
+  }) async {
+    final trimmedDescription = description?.trim();
+    final response = await _client.patch(
+      _uri('/courts/$courtId'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'name': name,
+        'sportType': sportType,
+        'pricePerHour': pricePerHour,
+        'description': trimmedDescription == null || trimmedDescription.isEmpty
+            ? null
+            : trimmedDescription,
+        'status': status,
+      }),
+    );
+    return _responseData(_handleResponse(response), 'Pembaruan Court');
+  }
+
+  static Future<Map<String, dynamic>> getCourt(int courtId) async {
+    return _responseData(await get('/courts/$courtId'), 'Detail Court');
+  }
+
+  static Future<Map<String, dynamic>> deleteCourt(int courtId) async {
+    return _responseData(await delete('/courts/$courtId'), 'Penghapusan Court');
   }
 
   static Future<dynamic> get(String endpoint) async {

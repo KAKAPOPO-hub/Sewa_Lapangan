@@ -120,6 +120,84 @@ void main() {
       await tempDirectory.delete(recursive: true);
     }
   });
+
+  test('court creation uses owner JWT and image multipart field', () async {
+    final tempDirectory = await Directory.systemTemp.createTemp(
+      'create-court-test',
+    );
+    final image = File(
+      '${tempDirectory.path}${Platform.pathSeparator}court.png',
+    );
+    await image.writeAsBytes([0x89, 0x50, 0x4e, 0x47]);
+
+    try {
+      final client = _AuthApiClient();
+      ApiService.clientForTesting = client;
+      await ApiService.saveToken('owner.jwt.token');
+
+      final response = await ApiService.createCourt(
+        venueId: 7,
+        name: 'Court Central',
+        sportType: 'badminton',
+        pricePerHour: 80000,
+        description: 'Court indoor',
+        imagePath: image.path,
+      );
+
+      final request = client.requests.single as http.MultipartRequest;
+      expect(request.url.path, '/api/venues/7/courts');
+      expect(request.headers['Authorization'], 'Bearer owner.jwt.token');
+      expect(request.fields, {
+        'name': 'Court Central',
+        'sportType': 'badminton',
+        'pricePerHour': '80000',
+        'description': 'Court indoor',
+      });
+      expect(request.files, hasLength(1));
+      expect(request.files.single.field, 'image');
+      expect(request.files.single.contentType.mimeType, 'image/png');
+      expect(
+        (response['data'] as Map)['court']['imageUrl'],
+        'https://res.cloudinary.com/test/court.png',
+      );
+    } finally {
+      await tempDirectory.delete(recursive: true);
+    }
+  });
+
+  test('court update and delete use authenticated Court endpoints', () async {
+    final client = _AuthApiClient();
+    ApiService.clientForTesting = client;
+    await ApiService.saveToken('owner.jwt.token');
+
+    await ApiService.updateCourt(
+      courtId: 3,
+      name: 'Court Updated',
+      sportType: 'badminton',
+      description: 'Updated description',
+      pricePerHour: 90000,
+      status: 'active',
+    );
+    await ApiService.deleteCourt(3);
+
+    expect(client.requests, hasLength(2));
+    final update = client.requests.first as http.Request;
+    expect(update.method, 'PATCH');
+    expect(update.url.path, '/api/courts/3');
+    expect(update.headers['Authorization'], 'Bearer owner.jwt.token');
+    expect(jsonDecode(update.body), {
+      'name': 'Court Updated',
+      'sportType': 'badminton',
+      'description': 'Updated description',
+      'pricePerHour': 90000,
+      'status': 'active',
+    });
+
+    final deletion = client.requests.last;
+    expect(deletion.method, 'DELETE');
+    expect(deletion.url.path, '/api/courts/3');
+    expect(deletion.headers['Authorization'], 'Bearer owner.jwt.token');
+  });
 }
 
 class _AuthApiClient extends http.BaseClient {
@@ -130,6 +208,11 @@ class _AuthApiClient extends http.BaseClient {
     requests.add(request);
     final isRegister = request.url.path == '/api/auth/register';
     final isVenueCreate = request.url.path == '/api/venues';
+    final isCourtCreate = request.url.path == '/api/venues/7/courts';
+    final isCourtUpdate =
+        request.method == 'PATCH' && request.url.path == '/api/courts/3';
+    final isCourtDelete =
+        request.method == 'DELETE' && request.url.path == '/api/courts/3';
     final body = isRegister
         ? {
             'success': true,
@@ -151,6 +234,34 @@ class _AuthApiClient extends http.BaseClient {
               'venue': {'id': 1, 'name': 'Court Central'},
             },
           }
+        : isCourtCreate
+        ? {
+            'success': true,
+            'message': 'Court created successfully',
+            'data': {
+              'court': {
+                'id': 3,
+                'name': 'Court Central',
+                'imageUrl': 'https://res.cloudinary.com/test/court.png',
+              },
+            },
+          }
+        : isCourtUpdate || isCourtDelete
+        ? {
+            'success': true,
+            'message': isCourtUpdate
+                ? 'Court updated successfully'
+                : 'Court deleted successfully',
+            'data': {
+              'court': {
+                'id': 3,
+                'name': 'Court Updated',
+                'sportType': 'badminton',
+                'pricePerHour': 90000,
+                'status': isCourtDelete ? 'inactive' : 'active',
+              },
+            },
+          }
         : request.url.path == '/api/auth/login'
         ? {
             'success': true,
@@ -166,7 +277,7 @@ class _AuthApiClient extends http.BaseClient {
             },
           }
         : [];
-    final statusCode = isRegister ? 201 : 200;
+    final statusCode = isRegister || isCourtCreate ? 201 : 200;
 
     return http.StreamedResponse(
       Stream.value(utf8.encode(jsonEncode(body))),

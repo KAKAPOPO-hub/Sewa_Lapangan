@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'create_court.dart';
+import 'court_detail.dart';
+import 'edit_court.dart';
 import '../services/api.dart';
 
 class OwnerCourtsPage extends StatefulWidget {
@@ -45,7 +48,94 @@ class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
   }
 
   void _reloadCourts() {
-    setState(() => _courtsFuture = _fetchCourts());
+    setState(() {
+      _courtsFuture = _fetchCourts();
+    });
+  }
+
+  Future<void> _createCourt() async {
+    final created = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => CreateCourtPage(
+          venueId: widget.venueId,
+          venueName: widget.venueName,
+        ),
+      ),
+    );
+    if (!mounted || created != true) return;
+
+    _reloadCourts();
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Court berhasil dibuat.')));
+  }
+
+  Future<void> _editCourt(_Court court) async {
+    final updated = await Navigator.of(context).push<bool>(
+      MaterialPageRoute<bool>(
+        builder: (_) => EditCourtPage(
+          courtId: court.id,
+          name: court.name,
+          sportType: court.sportType,
+          description: court.description,
+          pricePerHour: court.pricePerHour,
+          status: court.status,
+        ),
+      ),
+    );
+    if (!mounted || updated != true) return;
+
+    _reloadCourts();
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(const SnackBar(content: Text('Court berhasil diperbarui.')));
+  }
+
+  Future<void> _deleteCourt(_Court court) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Hapus Court?'),
+        content: Text(
+          'Data ${court.name} dan jadwalnya akan dihapus permanen. Riwayat booking tetap disimpan tanpa tautan ke Court ini.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Hapus Court'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || confirmed != true) return;
+
+    try {
+      final response = await ApiService.deleteCourt(court.id);
+      if (!mounted) return;
+      _reloadCourts();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            response['message'] is String
+                ? response['message'] as String
+                : 'Court berhasil dihapus.',
+          ),
+        ),
+      );
+    } on Exception catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Gagal menghapus Court: ${error.toString().replaceFirst(RegExp(r'^(Exception|FormatException): '), '')}',
+          ),
+        ),
+      );
+    }
   }
 
   @override
@@ -54,6 +144,11 @@ class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
       appBar: AppBar(
         title: const Text('Kelola Court'),
         actions: [
+          IconButton(
+            tooltip: 'Tambah Court',
+            onPressed: _createCourt,
+            icon: const Icon(Icons.add),
+          ),
           IconButton(
             tooltip: 'Muat ulang Court',
             onPressed: _reloadCourts,
@@ -103,21 +198,60 @@ class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
                 for (final court in courts)
                   Card(
                     child: ListTile(
-                      leading: const CircleAvatar(
-                        backgroundColor: Color(0xFFE5F2EB),
-                        child: Icon(
-                          Icons.sports_tennis,
-                          color: Color(0xFF176B4D),
+                      onTap: () => Navigator.of(context).push<void>(
+                        MaterialPageRoute<void>(
+                          builder: (_) => CourtDetailPage(courtId: court.id),
                         ),
                       ),
+                      leading:
+                          court.imageUrl == null ||
+                              court.imageUrl!.trim().isEmpty
+                          ? _courtImagePlaceholder()
+                          : ClipRRect(
+                              borderRadius: BorderRadius.circular(8),
+                              child: Image.network(
+                                court.imageUrl!.trim(),
+                                width: 48,
+                                height: 48,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) =>
+                                    _courtImagePlaceholder(),
+                              ),
+                            ),
                       title: Text(court.name),
                       subtitle: Text(
                         '${court.sportType} · Rp ${court.pricePerHour}/jam',
                       ),
-                      trailing: Chip(
-                        label: Text(
-                          court.status == 'active' ? 'Aktif' : 'Nonaktif',
-                        ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Chip(
+                            label: Text(
+                              court.status == 'active' ? 'Aktif' : 'Nonaktif',
+                            ),
+                          ),
+                          PopupMenuButton<_CourtAction>(
+                            tooltip: 'Aksi ${court.name}',
+                            onSelected: (action) {
+                              switch (action) {
+                                case _CourtAction.edit:
+                                  _editCourt(court);
+                                case _CourtAction.delete:
+                                  _deleteCourt(court);
+                              }
+                            },
+                            itemBuilder: (context) => const [
+                              PopupMenuItem(
+                                value: _CourtAction.edit,
+                                child: Text('Edit Court'),
+                              ),
+                              PopupMenuItem(
+                                value: _CourtAction.delete,
+                                child: Text('Hapus Court'),
+                              ),
+                            ],
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -128,26 +262,40 @@ class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
       ),
     );
   }
+
+  Widget _courtImagePlaceholder() => const CircleAvatar(
+    backgroundColor: Color(0xFFE5F2EB),
+    child: Icon(Icons.sports_tennis, color: Color(0xFF176B4D)),
+  );
 }
 
 class _Court {
   const _Court({
+    required this.id,
     required this.name,
     required this.sportType,
+    required this.description,
     required this.pricePerHour,
     required this.status,
+    required this.imageUrl,
   });
 
+  final int id;
   final String name;
   final String sportType;
+  final String? description;
   final int pricePerHour;
   final String status;
+  final String? imageUrl;
 
   factory _Court.fromJson(Map<String, dynamic> json) => _Court(
+    id: _requiredInt(json, 'id'),
     name: _requiredString(json, 'name'),
     sportType: _requiredString(json, 'sportType'),
+    description: _optionalString(json, 'description'),
     pricePerHour: _requiredInt(json, 'pricePerHour'),
     status: _requiredString(json, 'status'),
+    imageUrl: _optionalString(json, 'imageUrl'),
   );
 
   static String _requiredString(Map<String, dynamic> json, String key) {
@@ -162,7 +310,16 @@ class _Court {
     if (value is num) return value.toInt();
     throw FormatException('Field Court "$key" tidak valid');
   }
+
+  static String? _optionalString(Map<String, dynamic> json, String key) {
+    final value = json[key];
+    if (value == null) return null;
+    if (value is String) return value;
+    throw FormatException('Field Court "$key" tidak valid');
+  }
 }
+
+enum _CourtAction { edit, delete }
 
 class _CourtStateMessage extends StatelessWidget {
   const _CourtStateMessage({

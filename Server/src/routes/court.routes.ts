@@ -1,6 +1,7 @@
 import { Router } from "express";
 import courtController from "../controller/court.controller";
 import { authenticate, requireOwner } from "../middleware/auth.middleware";
+import { uploadSingleImage } from "../middleware/upload.middleware";
 
 const courtRoutes = Router();
 
@@ -9,6 +10,7 @@ courtRoutes.post(
   "/venues/:venueId/courts",
   authenticate,
   requireOwner,
+  uploadSingleImage,
   courtController.create,
 );
 courtRoutes.get("/courts/:id", courtController.getById);
@@ -22,7 +24,7 @@ courtRoutes.delete(
   "/courts/:id",
   authenticate,
   requireOwner,
-  courtController.deactivate,
+  courtController.delete,
 );
 courtRoutes.get(
   "/courts/:courtId/schedules",

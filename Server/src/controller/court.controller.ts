@@ -23,6 +23,10 @@ import {
   getBookingConflicts,
   isWithinVenueOperatingHours,
 } from "../utils/time";
+import {
+  deleteFromCloudinary,
+  uploadToCloudinary,
+} from "../services/cloudinary.service";
 
 const courtIdParamSchema = z.object({
   courtId: z.coerce.number().int().positive(),
@@ -60,6 +64,51 @@ const hasOwnerAccess = (
 const toMinutes = (timeValue: string) => {
   const [hours, minutes] = timeValue.split(":").map(Number);
   return hours * 60 + minutes;
+};
+
+const cleanupUploadedImage = async (publicId?: string) => {
+  if (!publicId) {
+    return;
+  }
+
+  try {
+    await deleteFromCloudinary(publicId);
+  } catch (error) {
+    console.error("Failed to clean up uploaded court image:", error);
+  }
+};
+
+const getCloudinaryPublicId = (imageUrl: string): string | undefined => {
+  try {
+    const url = new URL(imageUrl);
+    if (url.hostname !== "res.cloudinary.com") {
+      return undefined;
+    }
+
+    const pathSegments = url.pathname.split("/").filter(Boolean);
+    const uploadIndex = pathSegments.findIndex(
+      (segment, index) =>
+        segment === "upload" && pathSegments[index - 1] === "image",
+    );
+    if (uploadIndex < 0) {
+      return undefined;
+    }
+
+    const versionIndex = pathSegments.findIndex(
+      (segment, index) => index > uploadIndex && /^v\d+$/.test(segment),
+    );
+    if (versionIndex < 0 || versionIndex === pathSegments.length - 1) {
+      return undefined;
+    }
+
+    const assetPath = decodeURIComponent(
+      pathSegments.slice(versionIndex + 1).join("/"),
+    );
+    const publicId = assetPath.replace(/\.[^/.]+$/, "");
+    return publicId || undefined;
+  } catch {
+    return undefined;
+  }
 };
 
 export class CourtController {
@@ -108,6 +157,8 @@ export class CourtController {
   };
 
   create = async (req: AuthRequest, res: Response) => {
+    let uploadedImage: Awaited<ReturnType<typeof uploadToCloudinary>> | undefined;
+
     try {
       const { venueId } = venueIdParamSchema.parse(req.params);
       const values = createCourtSchema.parse(req.body);
@@ -121,9 +172,26 @@ export class CourtController {
         return res;
       }
 
+      if (!req.file) {
+        return res.status(400).json({
+          success: false,
+          message: "Court image is required",
+          data: null,
+        });
+      }
+
+      uploadedImage = await uploadToCloudinary(
+        req.file.buffer,
+        "lapangan/courts",
+      );
+
       const [court] = await db
         .insert(courtsTable)
-        .values({ ...values, venueId })
+        .values({
+          ...values,
+          venueId,
+          imageUrl: uploadedImage.secure_url,
+        })
         .returning();
       if (!court) {
         throw new Error("Court insert returned no result");
@@ -135,6 +203,7 @@ export class CourtController {
         data: { court },
       });
     } catch (error) {
+      await cleanupUploadedImage(uploadedImage?.public_id);
       return sendApiError(res, error, "Failed to create court");
     }
   };
@@ -170,7 +239,7 @@ export class CourtController {
     }
   };
 
-  deactivate = async (req: AuthRequest, res: Response) => {
+  delete = async (req: AuthRequest, res: Response) => {
     try {
       const { id } = idParamSchema.parse(req.params);
       const result = await getCourtAndVenue(id);
@@ -181,22 +250,39 @@ export class CourtController {
         return res;
       }
 
-      const [court] = await db
-        .update(courtsTable)
-        .set({ status: "inactive", updatedAt: new Date() })
+      const [deletedCourt] = await db
+        .delete(courtsTable)
         .where(eq(courtsTable.id, id))
         .returning();
-      if (!court) {
+      if (!deletedCourt) {
         return res.status(404).json({ success: false, message: "Court not found" });
+      }
+
+      let cleanupWarning = false;
+      if (deletedCourt.imageUrl) {
+        const publicId = getCloudinaryPublicId(deletedCourt.imageUrl);
+        if (!publicId) {
+          cleanupWarning = true;
+          console.error("Could not determine Cloudinary public ID for deleted court image");
+        } else {
+          try {
+            await deleteFromCloudinary(publicId);
+          } catch (error) {
+            cleanupWarning = true;
+            console.error("Failed to delete removed court image:", error);
+          }
+        }
       }
 
       return res.status(200).json({
         success: true,
-        message: "Court deactivated successfully",
-        data: { court },
+        message: cleanupWarning
+          ? "Court deleted, but its image could not be deleted"
+          : "Court deleted successfully",
+        data: { court: deletedCourt },
       });
     } catch (error) {
-      return sendApiError(res, error, "Failed to deactivate court");
+      return sendApiError(res, error, "Failed to delete court");
     }
   };
 

@@ -9,15 +9,21 @@ with the `owner` role, and the authenticated owner must own the Court's Venue.
 | POST | `/venues/:venueId/courts` | Create a Court |
 | GET | `/courts/:id` | Get Court detail |
 | PATCH | `/courts/:id` | Update a Court |
-| DELETE | `/courts/:id` | Deactivate a Court (soft delete) |
+| DELETE | `/courts/:id` | Permanently delete a Court |
 | GET | `/courts/:courtId/schedules` | List a Court's weekly schedule |
 | PUT | `/courts/:courtId/schedules/:dayOfWeek` | Create or replace one day's schedule |
 | GET | `/courts/:courtId/availability?date=YYYY-MM-DD&startTime=HH:MM&endTime=HH:MM` | Check Court availability |
 
 Create a Venue without a price; pricing belongs to individual Courts. Create a
-Court with `name`, `sportType`, `pricePerHour`, and optional `description` in
-the JSON body. Update uses the same fields partially; Court status can be
-`active` or `inactive`.
+Court using `multipart/form-data` with a required image file in the `image`
+field and `name`, `sportType`, `pricePerHour`, and optional `description` and
+`status` fields. The image is uploaded to Cloudinary under `lapangan/courts`;
+its URL is stored in the database's `image_url` column and returned as
+`imageUrl` in the API response. Update uses the Court fields partially; image
+replacement is not supported. Court status can be `active` or `inactive`.
+Deleting a Court removes it and its schedules permanently. Existing bookings
+are retained with their `courtId` cleared; the linked Cloudinary image is also
+deleted when its public ID can be derived from the stored URL.
 
 `dayOfWeek` uses JavaScript weekday numbering: Sunday `0` through Saturday `6`.
 For an open day, send `{"isOpen":true,"openTime":"08:00","closeTime":"22:00"}`.
