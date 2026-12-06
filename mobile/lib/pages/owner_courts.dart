@@ -4,6 +4,7 @@ import 'create_court.dart';
 import 'court_detail.dart';
 import 'edit_court.dart';
 import '../services/api.dart';
+import '../theme/app_theme.dart';
 import '../utils/price_format.dart';
 
 class OwnerCourtsPage extends StatefulWidget {
@@ -22,11 +23,19 @@ class OwnerCourtsPage extends StatefulWidget {
 
 class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
   late Future<List<_Court>> _courtsFuture;
+  final _searchController = TextEditingController();
+  String _query = '';
 
   @override
   void initState() {
     super.initState();
     _courtsFuture = _fetchCourts();
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
   }
 
   Future<List<_Court>> _fetchCourts() async {
@@ -173,7 +182,13 @@ class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
             );
           }
 
-          final courts = snapshot.data!;
+          final allCourts = snapshot.data!;
+          final query = _query.trim().toLowerCase();
+          final courts = allCourts.where((court) {
+            return query.isEmpty ||
+                court.name.toLowerCase().contains(query) ||
+                court.sportType.toLowerCase().contains(query);
+          }).toList();
           if (courts.isEmpty) {
             return _CourtStateMessage(
               icon: Icons.sports_tennis_outlined,
@@ -186,77 +201,43 @@ class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
 
           return RefreshIndicator(
             onRefresh: () async => _reloadCourts(),
-            child: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Text(
-                  widget.venueName,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 12),
-                for (final court in courts)
-                  Card(
-                    child: ListTile(
-                      onTap: () => Navigator.of(context).push<void>(
-                        MaterialPageRoute<void>(
-                          builder: (_) => CourtDetailPage(courtId: court.id),
-                        ),
-                      ),
-                      leading:
-                          court.imageUrl == null ||
-                              court.imageUrl!.trim().isEmpty
-                          ? _courtImagePlaceholder()
-                          : ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: Image.network(
-                                court.imageUrl!.trim(),
-                                width: 48,
-                                height: 48,
-                                fit: BoxFit.cover,
-                                errorBuilder: (_, _, _) =>
-                                    _courtImagePlaceholder(),
-                              ),
-                            ),
-                      title: Text(court.name),
-                      subtitle: Text(
-                        '${court.sportType} · Rp ${formatPrice(court.pricePerHour)}/jam',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Chip(
-                            label: Text(
-                              court.status == 'active' ? 'Aktif' : 'Nonaktif',
-                            ),
-                          ),
-                          PopupMenuButton<_CourtAction>(
-                            tooltip: 'Aksi ${court.name}',
-                            onSelected: (action) {
-                              switch (action) {
-                                case _CourtAction.edit:
-                                  _editCourt(court);
-                                case _CourtAction.delete:
-                                  _deleteCourt(court);
-                              }
-                            },
-                            itemBuilder: (context) => const [
-                              PopupMenuItem(
-                                value: _CourtAction.edit,
-                                child: Text('Edit Court'),
-                              ),
-                              PopupMenuItem(
-                                value: _CourtAction.delete,
-                                child: Text('Hapus Court'),
-                              ),
-                            ],
-                          ),
-                        ],
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 950),
+                child: ListView(
+                  padding: const EdgeInsets.all(CourtSpacing.large),
+                  children: [
+                    Text(
+                      widget.venueName,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                    const SizedBox(height: CourtSpacing.small),
+                    Text(
+                      'Kelola informasi dan ketersediaan lapangan.',
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: CourtSpacing.large),
+                    TextField(
+                      controller: _searchController,
+                      onChanged: (value) => setState(() => _query = value),
+                      decoration: const InputDecoration(
+                        hintText: 'Cari Court...',
+                        prefixIcon: Icon(Icons.search),
                       ),
                     ),
-                  ),
-              ],
+                    const SizedBox(height: CourtSpacing.medium),
+                    FilledButton.icon(
+                      onPressed: _createCourt,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Tambah Court'),
+                    ),
+                    const SizedBox(height: CourtSpacing.large),
+                    if (courts.isEmpty && query.isNotEmpty)
+                      const Center(child: Text('Court tidak ditemukan.')),
+                    for (final court in courts) _courtCard(court),
+                  ],
+                ),
+              ),
             ),
           );
         },
@@ -265,9 +246,126 @@ class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
   }
 
   Widget _courtImagePlaceholder() => const CircleAvatar(
-    backgroundColor: Color(0xFFE5F2EB),
-    child: Icon(Icons.sports_tennis, color: Color(0xFF176B4D)),
+    backgroundColor: CourtColors.lightGreen,
+    child: Icon(Icons.sports_tennis, color: CourtColors.primary),
   );
+
+  Widget _courtCard(_Court court) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(CourtSpacing.medium),
+        child: Column(
+          children: [
+            InkWell(
+              onTap: () => Navigator.of(context).push<void>(
+                MaterialPageRoute<void>(
+                  builder: (_) => CourtDetailPage(courtId: court.id),
+                ),
+              ),
+              borderRadius: BorderRadius.circular(CourtRadius.control),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(CourtRadius.control),
+                    child:
+                        court.imageUrl == null || court.imageUrl!.trim().isEmpty
+                        ? SizedBox(
+                            width: 92,
+                            height: 82,
+                            child: _courtImagePlaceholder(),
+                          )
+                        : Image.network(
+                            court.imageUrl!.trim(),
+                            width: 92,
+                            height: 82,
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => SizedBox(
+                              width: 92,
+                              height: 82,
+                              child: _courtImagePlaceholder(),
+                            ),
+                          ),
+                  ),
+                  const SizedBox(width: CourtSpacing.medium),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          court.name,
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: CourtSpacing.small),
+                        Text(
+                          court.sportType,
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: CourtSpacing.small),
+                        Text(
+                          'Rp ${formatPrice(court.pricePerHour)} / jam',
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(
+                                color: CourtColors.primary,
+                                fontWeight: FontWeight.w700,
+                              ),
+                        ),
+                        const SizedBox(height: CourtSpacing.small),
+                        _CourtStatus(status: court.status),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: CourtSpacing.large),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _editCourt(court),
+                    icon: const Icon(Icons.edit_outlined),
+                    label: const Text('Edit'),
+                  ),
+                ),
+                const SizedBox(width: CourtSpacing.small),
+                IconButton(
+                  tooltip: 'Hapus Court',
+                  onPressed: () => _deleteCourt(court),
+                  color: CourtColors.error,
+                  icon: const Icon(Icons.delete_outline),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CourtStatus extends StatelessWidget {
+  const _CourtStatus({required this.status});
+  final String status;
+  @override
+  Widget build(BuildContext context) {
+    final active = status == 'active';
+    final color = active ? CourtColors.primary : CourtColors.secondaryText;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.1),
+        borderRadius: BorderRadius.circular(CourtRadius.small),
+      ),
+      child: Text(
+        active ? 'Aktif' : 'Nonaktif',
+        style: TextStyle(
+          color: color,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
 }
 
 class _Court {
@@ -319,8 +417,6 @@ class _Court {
     throw FormatException('Field Court "$key" tidak valid');
   }
 }
-
-enum _CourtAction { edit, delete }
 
 class _CourtStateMessage extends StatelessWidget {
   const _CourtStateMessage({

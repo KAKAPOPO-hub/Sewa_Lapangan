@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:mobile/pages/home.dart';
 import 'package:mobile/pages/register.dart';
 import 'package:mobile/services/api.dart';
+import 'package:mobile/theme/app_theme.dart';
 import 'package:mobile/widget/social_login_button.dart';
 
 class LoginPage extends StatefulWidget {
@@ -20,9 +21,9 @@ class _LoginPageState extends State<LoginPage> {
   bool obscurePassword = true;
   bool isLoading = false;
 
-  final Color primaryColor = const Color(0xFF064E3B);
-  final Color accentColor = const Color(0xFFE98B20);
-  final Color backgroundColor = const Color(0xFFF2F0E5);
+  final Color primaryColor = CourtColors.primary;
+  final Color accentColor = CourtColors.secondary;
+  final Color backgroundColor = CourtColors.background;
 
   @override
   void dispose() {
@@ -90,11 +91,11 @@ class _LoginPageState extends State<LoginPage> {
                             ),
                             children: [
                               TextSpan(
-                                text: 'gr',
+                                text: 'CO',
                                 style: TextStyle(color: accentColor),
                               ),
                               TextSpan(
-                                text: 'ocery',
+                                text: 'URT',
                                 style: TextStyle(color: primaryColor),
                               ),
                             ],
@@ -105,7 +106,7 @@ class _LoginPageState extends State<LoginPage> {
                         right: 25,
                         bottom: isShortScreen ? 12 : 35,
                         child: Icon(
-                          Icons.shopping_basket,
+                          Icons.sports_tennis,
                           size: isShortScreen ? 82 : 110,
                           color: accentColor,
                         ),

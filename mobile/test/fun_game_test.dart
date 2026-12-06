@@ -6,9 +6,7 @@ void main() {
   testWidgets('Fun Game displays activities and join action updates locally', (
     tester,
   ) async {
-    await tester.pumpWidget(
-      const MaterialApp(home: FunGamePage()),
-    );
+    await tester.pumpWidget(const MaterialApp(home: FunGamePage()));
 
     expect(find.text('Mini Soccer'), findsWidgets);
     expect(find.text('Fun Game Basket'), findsOneWidget);
@@ -25,6 +23,11 @@ void main() {
       scrollable: find.byType(Scrollable).last,
     );
     expect(find.text('Fun Badminton'), findsOneWidget);
+    await tester.scrollUntilVisible(
+      find.text('Fun Futsal'),
+      300,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Fun Futsal'), findsOneWidget);
   });
 }

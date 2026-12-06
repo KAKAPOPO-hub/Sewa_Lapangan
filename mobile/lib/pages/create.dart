@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile/services/api.dart';
+import 'package:mobile/theme/app_theme.dart';
 
 class CreateVenuePage extends StatefulWidget {
   const CreateVenuePage({super.key});
@@ -13,8 +14,8 @@ class CreateVenuePage extends StatefulWidget {
 }
 
 class _CreateVenuePageState extends State<CreateVenuePage> {
-  static const _primaryColor = Color(0xFF064E3B);
-  static const _accentColor = Color(0xFFE98B20);
+  static const _primaryColor = CourtColors.primary;
+  static const _accentColor = CourtColors.secondary;
 
   final _formKey = GlobalKey<FormState>();
   final _nameController = TextEditingController();
@@ -45,31 +46,7 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
   @override
   Widget build(BuildContext context) {
     return Theme(
-      data: ThemeData(
-        useMaterial3: true,
-        colorScheme: ColorScheme.fromSeed(seedColor: _primaryColor),
-        scaffoldBackgroundColor: const Color(0xFFF4F7F5),
-        inputDecorationTheme: InputDecorationTheme(
-          filled: true,
-          fillColor: Colors.white,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 16,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xFFD9E2DD)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: Color(0xFFD9E2DD)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: const BorderSide(color: _primaryColor, width: 1.5),
-          ),
-        ),
-      ),
+      data: CourtTheme.light,
       child: FutureBuilder<AuthSession?>(
         future: _sessionFuture,
         builder: (context, snapshot) {
@@ -326,9 +303,10 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
       Navigator.of(context).pop(true);
     } on Exception catch (error) {
       if (!mounted) return;
-      final message = error
-          .toString()
-          .replaceFirst(RegExp(r'^(Exception|FormatException): '), '');
+      final message = error.toString().replaceFirst(
+        RegExp(r'^(Exception|FormatException): '),
+        '',
+      );
       _showMessage(message);
     } finally {
       if (mounted) {
@@ -341,10 +319,7 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          behavior: SnackBarBehavior.floating,
-        ),
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
       );
   }
 }

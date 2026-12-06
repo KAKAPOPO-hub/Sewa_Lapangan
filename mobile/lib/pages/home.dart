@@ -7,6 +7,7 @@ import 'court_detail.dart';
 import 'payment_history.dart';
 import 'fun_game.dart';
 import '../services/api.dart';
+import '../theme/app_theme.dart';
 import '../utils/price_format.dart';
 
 class HomePage extends StatefulWidget {
@@ -19,7 +20,11 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   late Future<AuthSession?> _session;
   Future<List<_Court>>? _courtsFuture;
+  Future<List<_Court>>? _ownerCourtsSummaryFuture;
   Future<_Venue?>? _ownerVenueFuture;
+  final _searchController = TextEditingController();
+  final _courtListKey = GlobalKey();
+  String _searchQuery = '';
   int _selectedTabIndex = 0;
 
   @override
@@ -30,6 +35,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _searchController.dispose();
     super.dispose();
   }
 
@@ -62,19 +68,22 @@ class _HomePageState extends State<HomePage> {
         final session = snapshot.data;
         final role = session?.user['role']?.toString() ?? 'user';
         final isOwner = role == 'owner';
+        final isAdmin = role == 'admin';
         final title = isOwner
-            ? _selectedTabIndex == 2
-                  ? 'Profil'
-                  : _selectedTabIndex == 1
-                  ? 'Kelola Court'
-                  : 'Dashboard'
-            : _selectedTabIndex == 3
-            ? 'Profil'
-            : _selectedTabIndex == 2
-            ? 'Pembayaran'
-            : _selectedTabIndex == 1
-            ? 'Fun Game'
-            : 'COURT';
+            ? switch (_selectedTabIndex) {
+                1 => 'Booking',
+                2 => 'Kelola Court',
+                3 => 'Profil',
+                _ => 'Dashboard',
+              }
+            : isAdmin && _selectedTabIndex == 0
+            ? 'Dashboard Admin'
+            : switch (_selectedTabIndex) {
+                1 => 'Fun Game',
+                2 => 'Booking',
+                3 => 'Profil',
+                _ => 'COURT',
+              };
 
         return Scaffold(
           appBar: AppBar(
@@ -92,18 +101,13 @@ class _HomePageState extends State<HomePage> {
                   onPressed: _reloadOwnerVenue,
                   icon: const Icon(Icons.refresh),
                 ),
-              IconButton(
-                tooltip: 'Keluar',
-                onPressed: _logout,
-                icon: const Icon(Icons.logout),
-              ),
             ],
           ),
           body: _CourtFloatingBottomBar(
             isOwner: isOwner,
             selectedIndex: _selectedTabIndex,
             onDestinationSelected: (index) {
-              if (isOwner && index == 1) {
+              if (isOwner && index == 2) {
                 setState(() => _selectedTabIndex = index);
                 _openOwnerCourtManagement().whenComplete(() {
                   if (mounted) {
@@ -114,19 +118,18 @@ class _HomePageState extends State<HomePage> {
                 setState(() => _selectedTabIndex = index);
               }
             },
-            body: !isOwner && _selectedTabIndex == 1
-                ? const FunGamePage()
-                : !isOwner && _selectedTabIndex == 2
-                ? const PaymentHistoryPage()
-                : isOwner && _selectedTabIndex == 2
-                ? isOwner
-                      ? _buildProfile(session)
-                      : _buildOwnerHome(session)
-                : !isOwner && _selectedTabIndex == 3
-                ? _buildProfile(session)
-                : isOwner
-                ? _buildOwnerHome(session)
-                : _buildUserHome(session),
+            body: isOwner
+                ? switch (_selectedTabIndex) {
+                    1 => const _OwnerBookingsUnavailable(),
+                    3 => _buildProfile(session),
+                    _ => _buildOwnerHome(session),
+                  }
+                : switch (_selectedTabIndex) {
+                    1 => const FunGamePage(embedded: true),
+                    2 => const PaymentHistoryPage(),
+                    3 => _buildProfile(session),
+                    _ => _buildUserHome(session),
+                  },
           ),
         );
       },
@@ -164,6 +167,33 @@ class _HomePageState extends State<HomePage> {
 
   void _reloadOwnerVenue() {
     setState(() => _ownerVenueFuture = _fetchOwnerVenue());
+  }
+
+  Future<List<_Court>> _fetchOwnerCourtsSummary(_Venue venue) async {
+    final response = await ApiService.get('/venues/${venue.id}/courts');
+    if (response is! Map<String, dynamic> || response['success'] != true) {
+      throw const FormatException('Format daftar Court Owner tidak valid');
+    }
+    final data = response['data'];
+    if (data is! Map || data['courts'] is! List) {
+      throw const FormatException('Data Court Owner tidak ditemukan');
+    }
+    return (data['courts'] as List).map((item) {
+      if (item is! Map) {
+        throw const FormatException('Data Court Owner tidak valid');
+      }
+      return _Court.fromJson(
+        Map<String, dynamic>.from(item),
+        venueName: venue.name,
+        venueAddress: venue.address,
+      );
+    }).toList();
+  }
+
+  void _reloadOwnerCourtsSummary(_Venue venue) {
+    setState(() {
+      _ownerCourtsSummaryFuture = _fetchOwnerCourtsSummary(venue);
+    });
   }
 
   Future<void> _openOwnerCourtManagement() async {
@@ -251,47 +281,132 @@ class _HomePageState extends State<HomePage> {
           );
         }
 
-        return ListView(
-          padding: const EdgeInsets.all(24),
-          children: [
-            Text(
-              'Dashboard Owner',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 16),
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(18),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Chip(label: Text('Venue Anda')),
-                    const SizedBox(height: 8),
-                    Text(
-                      venue.name,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 6),
-                    Text(venue.category.replaceAll('_', ' ')),
-                    const SizedBox(height: 8),
-                    Text(venue.address),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Jam operasional: ${_formatHour(venue.openHour)}–${_formatHour(venue.closeHour)}',
-                    ),
-                  ],
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 900),
+            child: ListView(
+              padding: const EdgeInsets.all(CourtSpacing.large),
+              children: [
+                Text(
+                  'Halo, $username!',
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
-              ),
+                const SizedBox(height: CourtSpacing.small),
+                Text(
+                  'Kelola venue dan lapanganmu dari satu tempat.',
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+                const SizedBox(height: CourtSpacing.large),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(CourtSpacing.large),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: CourtSpacing.medium,
+                            vertical: CourtSpacing.small,
+                          ),
+                          decoration: BoxDecoration(
+                            color: CourtColors.lightGreen,
+                            borderRadius: BorderRadius.circular(
+                              CourtRadius.small,
+                            ),
+                          ),
+                          child: const Text(
+                            'VENUE ANDA',
+                            style: TextStyle(
+                              color: CourtColors.primary,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: CourtSpacing.medium),
+                        Text(
+                          venue.name,
+                          style: Theme.of(context).textTheme.titleLarge,
+                        ),
+                        const SizedBox(height: CourtSpacing.small),
+                        Text(
+                          venue.category.replaceAll('_', ' '),
+                          style: Theme.of(context).textTheme.bodySmall,
+                        ),
+                        const SizedBox(height: CourtSpacing.medium),
+                        Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Icon(
+                              Icons.location_on_outlined,
+                              color: CourtColors.primary,
+                            ),
+                            const SizedBox(width: CourtSpacing.small),
+                            Expanded(child: Text(venue.address)),
+                          ],
+                        ),
+                        const SizedBox(height: CourtSpacing.small),
+                        Row(
+                          children: [
+                            const Icon(
+                              Icons.schedule_outlined,
+                              color: CourtColors.primary,
+                            ),
+                            const SizedBox(width: CourtSpacing.small),
+                            Text(
+                              '${_formatHour(venue.openHour)}–${_formatHour(venue.closeHour)}',
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                FutureBuilder<List<_Court>>(
+                  future: _ownerCourtsSummaryFuture ??=
+                      _fetchOwnerCourtsSummary(venue),
+                  builder: (context, courtsSnapshot) {
+                    if (courtsSnapshot.connectionState !=
+                        ConnectionState.done) {
+                      return const Card(
+                        child: Padding(
+                          padding: EdgeInsets.all(CourtSpacing.large),
+                          child: Center(child: CircularProgressIndicator()),
+                        ),
+                      );
+                    }
+                    if (courtsSnapshot.hasError) {
+                      return Card(
+                        child: Padding(
+                          padding: const EdgeInsets.all(CourtSpacing.large),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Ringkasan Court gagal dimuat.'),
+                              const SizedBox(height: CourtSpacing.small),
+                              OutlinedButton(
+                                onPressed: () =>
+                                    _reloadOwnerCourtsSummary(venue),
+                                child: const Text('Coba lagi'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    }
+                    return _CourtCategoryChart(
+                      courts: courtsSnapshot.data ?? const [],
+                    );
+                  },
+                ),
+                const SizedBox(height: CourtSpacing.small),
+                FilledButton.icon(
+                  onPressed: _openOwnerCourtManagement,
+                  icon: const Icon(Icons.sports_tennis_outlined),
+                  label: const Text('Kelola Court'),
+                ),
+              ],
             ),
-            const SizedBox(height: 16),
-            FilledButton.icon(
-              onPressed: _openOwnerCourtManagement,
-              icon: const Icon(Icons.sports_tennis_outlined),
-              label: const Text('Kelola Court'),
-            ),
-          ],
+          ),
         );
       },
     );
@@ -302,134 +417,292 @@ class _HomePageState extends State<HomePage> {
     final email = session?.user['email']?.toString() ?? '—';
     final role = session?.user['role']?.toString() ?? 'user';
 
-    return ListView(
-      padding: const EdgeInsets.all(24),
-      children: [
-        const SizedBox(height: 20),
-        const CircleAvatar(
-          radius: 42,
-          backgroundColor: Color(0xFFE5F2EB),
-          child: Icon(Icons.person, size: 44, color: Color(0xFF176B4D)),
-        ),
-        const SizedBox(height: 16),
-        Text(
-          username,
-          textAlign: TextAlign.center,
-          style: Theme.of(
-            context,
-          ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          email,
-          textAlign: TextAlign.center,
-          style: const TextStyle(color: Color(0xFF68736C)),
-        ),
-        const SizedBox(height: 24),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.badge_outlined),
-            title: const Text('Role akun'),
-            subtitle: Text(role),
-          ),
-        ),
-        Card(
-          child: ListTile(
-            leading: const Icon(Icons.lock_outline),
-            title: const Text('Sesi'),
-            subtitle: Text(
-              session == null ? 'Belum masuk' : 'Token login tersimpan',
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620),
+        child: ListView(
+          padding: const EdgeInsets.all(CourtSpacing.large),
+          children: [
+            const SizedBox(height: CourtSpacing.large),
+            const CircleAvatar(
+              radius: 44,
+              backgroundColor: CourtColors.lightGreen,
+              child: Icon(Icons.person, size: 48, color: CourtColors.primary),
             ),
-          ),
+            const SizedBox(height: CourtSpacing.medium),
+            Text(
+              username,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+            const SizedBox(height: CourtSpacing.small),
+            Text(
+              email,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            if (role == 'owner') ...[
+              const SizedBox(height: CourtSpacing.small),
+              FutureBuilder<_Venue?>(
+                future: _ownerVenueFuture ??= _fetchOwnerVenue(),
+                builder: (context, snapshot) => snapshot.data == null
+                    ? const SizedBox.shrink()
+                    : Text(
+                        snapshot.data!.name,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium,
+                      ),
+              ),
+            ],
+            const SizedBox(height: CourtSpacing.large),
+            Card(
+              child: Column(
+                children: [
+                  _ProfileMenuItem(
+                    icon: Icons.edit_outlined,
+                    title: 'Edit Profile',
+                    onTap: () => _showUnavailableProfileAction('Edit Profile'),
+                  ),
+                  const Divider(height: 1, indent: 56),
+                  _ProfileMenuItem(
+                    icon: Icons.badge_outlined,
+                    title: 'Informasi Akun',
+                    subtitle: role,
+                    onTap: () =>
+                        _showUnavailableProfileAction('Informasi Akun'),
+                  ),
+                  const Divider(height: 1, indent: 56),
+                  _ProfileMenuItem(
+                    icon: Icons.settings_outlined,
+                    title: 'Pengaturan',
+                    onTap: () => _showUnavailableProfileAction('Pengaturan'),
+                  ),
+                  const Divider(height: 1, indent: 56),
+                  _ProfileMenuItem(
+                    icon: Icons.help_outline,
+                    title: 'Bantuan',
+                    onTap: () => _showUnavailableProfileAction('Bantuan'),
+                  ),
+                  const Divider(height: 1, indent: 56),
+                  _ProfileMenuItem(
+                    icon: Icons.info_outline,
+                    title: 'Tentang COURT',
+                    onTap: () => _showUnavailableProfileAction('Tentang COURT'),
+                  ),
+                  const Divider(height: 1, indent: 56),
+                  _ProfileMenuItem(
+                    icon: Icons.logout,
+                    title: 'Logout',
+                    color: CourtColors.error,
+                    onTap: _logout,
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
+  }
+
+  void _showUnavailableProfileAction(String label) {
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('$label belum tersedia.')));
   }
 
   Widget _buildUserHome(AuthSession? session) {
     _courtsFuture ??= _fetchCourts();
 
+    final isAdmin = session?.user['role']?.toString() == 'admin';
     final username = session?.user['username']?.toString() ?? 'Pengguna';
-    final role = session?.user['role']?.toString() ?? 'user';
-
     return FutureBuilder<List<_Court>>(
       future: _courtsFuture,
       builder: (context, snapshot) {
         final courts = snapshot.data ?? const <_Court>[];
-        return ListView(
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
-          children: [
-            Text(
-              'Halo, $username!',
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Temukan lapangan yang cocok untuk bermain.',
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(color: const Color(0xFF68736C)),
-            ),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Chip(label: Text('Role: $role')),
-            ),
-            const SizedBox(height: 12),
-            const SizedBox(height: 24),
-            Text(
-              'Daftar lapangan',
-              style: Theme.of(
-                context,
-              ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 12),
-            if (snapshot.connectionState != ConnectionState.done)
-              const Padding(
-                padding: EdgeInsets.symmetric(vertical: 48),
-                child: Center(child: CircularProgressIndicator()),
-              )
-            else if (snapshot.hasError)
-              _StateMessage(
-                icon: Icons.cloud_off_outlined,
-                title: 'Lapangan gagal dimuat',
-                message: snapshot.error.toString(),
-                actionLabel: 'Muat ulang',
-                onAction: _reloadCourts,
-              )
-            else if (courts.isEmpty)
-              _StateMessage(
-                icon: Icons.sports_tennis_outlined,
-                title: 'Belum ada lapangan',
-                message: 'Lapangan yang tersedia akan muncul di sini.',
-                actionLabel: 'Muat ulang',
-                onAction: _reloadCourts,
-              )
-            else
-              GridView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-                  maxCrossAxisExtent: 240,
-                  mainAxisExtent: 320,
-                  crossAxisSpacing: 12,
-                  mainAxisSpacing: 12,
+        final filteredCourts = courts.where(_matchesCourtSearch).toList();
+        return Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1000),
+            child: ListView(
+              padding: const EdgeInsets.fromLTRB(21, 21, 21, 34),
+              children: [
+                Text(
+                  'Halo, $username!',
+                  style: Theme.of(context).textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-                itemCount: courts.length,
-                itemBuilder: (context, index) {
-                  final court = courts[index];
-                  return _CourtCard(
-                    court: court,
-                    onTap: () => _openCourt(court),
-                  );
-                },
-              ),
-          ],
+                const SizedBox(height: 4),
+                Text(
+                  'Siap berolahraga? Temukan lapangan yang pas untukmu.',
+                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                    color: const Color(0xFF68736C),
+                  ),
+                ),
+                if (isAdmin &&
+                    snapshot.connectionState == ConnectionState.done &&
+                    !snapshot.hasError) ...[
+                  const SizedBox(height: CourtSpacing.large),
+                  _CourtCategoryChart(courts: courts),
+                ],
+                const SizedBox(height: CourtSpacing.large),
+                TextField(
+                  controller: _searchController,
+                  onChanged: (value) => setState(() => _searchQuery = value),
+                  textInputAction: TextInputAction.search,
+                  decoration: InputDecoration(
+                    hintText: 'Cari lapangan olahraga...',
+                    prefixIcon: const Icon(Icons.search),
+                    suffixIcon: _searchQuery.isEmpty
+                        ? null
+                        : IconButton(
+                            tooltip: 'Hapus pencarian',
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() => _searchQuery = '');
+                            },
+                            icon: const Icon(Icons.close),
+                          ),
+                  ),
+                ),
+                const SizedBox(height: CourtSpacing.large),
+                Container(
+                  padding: const EdgeInsets.all(CourtSpacing.large),
+                  decoration: BoxDecoration(
+                    gradient: const LinearGradient(
+                      colors: [CourtColors.primary, CourtColors.secondary],
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                    ),
+                    borderRadius: BorderRadius.circular(CourtRadius.banner),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Temukan Lapangan Favoritmu',
+                              style: Theme.of(context).textTheme.titleLarge
+                                  ?.copyWith(color: Colors.white),
+                            ),
+                            const SizedBox(height: CourtSpacing.small),
+                            const Text(
+                              'Pilih jadwal dan mulai bermain bersama.',
+                              style: TextStyle(color: Colors.white),
+                            ),
+                            const SizedBox(height: CourtSpacing.medium),
+                            OutlinedButton(
+                              onPressed: () {
+                                final target = _courtListKey.currentContext;
+                                if (target != null) {
+                                  Scrollable.ensureVisible(
+                                    target,
+                                    duration: const Duration(milliseconds: 250),
+                                  );
+                                }
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                side: const BorderSide(color: Colors.white),
+                              ),
+                              child: const Text('Jelajahi lapangan'),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: CourtSpacing.small),
+                      const Icon(
+                        Icons.sports_tennis,
+                        size: 52,
+                        color: Colors.white70,
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: CourtSpacing.extraLarge),
+                Text(
+                  key: _courtListKey,
+                  'Daftar lapangan',
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                if (snapshot.connectionState != ConnectionState.done)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 48),
+                    child: Center(child: CircularProgressIndicator()),
+                  )
+                else if (snapshot.hasError)
+                  _StateMessage(
+                    icon: Icons.cloud_off_outlined,
+                    title: 'Lapangan gagal dimuat',
+                    message: snapshot.error.toString(),
+                    actionLabel: 'Muat ulang',
+                    onAction: _reloadCourts,
+                  )
+                else if (courts.isEmpty)
+                  _StateMessage(
+                    icon: Icons.sports_tennis_outlined,
+                    title: 'Belum ada lapangan',
+                    message: 'Lapangan yang tersedia akan muncul di sini.',
+                    actionLabel: 'Muat ulang',
+                    onAction: _reloadCourts,
+                  )
+                else if (filteredCourts.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: CourtSpacing.extraLarge,
+                    ),
+                    child: Text(
+                      _searchQuery.isEmpty
+                          ? 'Lapangan yang tersedia akan muncul di sini.'
+                          : 'Lapangan tidak ditemukan. Coba kata kunci lain.',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  )
+                else
+                  GridView.builder(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: MediaQuery.sizeOf(context).width >= 1000
+                          ? 3
+                          : MediaQuery.sizeOf(context).width >= 620
+                          ? 2
+                          : 1,
+                      mainAxisExtent: 340,
+                      crossAxisSpacing: CourtSpacing.medium,
+                      mainAxisSpacing: CourtSpacing.medium,
+                    ),
+                    itemCount: filteredCourts.length,
+                    itemBuilder: (context, index) {
+                      final court = filteredCourts[index];
+                      return _CourtCard(
+                        court: court,
+                        onTap: () => _openCourt(court),
+                      );
+                    },
+                  ),
+              ],
+            ),
+          ),
         );
       },
     );
+  }
+
+  bool _matchesCourtSearch(_Court court) {
+    final query = _searchQuery.trim().toLowerCase();
+    return query.isEmpty ||
+        court.name.toLowerCase().contains(query) ||
+        court.sportType.toLowerCase().contains(query) ||
+        court.venueName.toLowerCase().contains(query) ||
+        court.venueAddress.toLowerCase().contains(query);
   }
 
   Future<List<_Court>> _fetchCourts() async {
@@ -524,6 +797,11 @@ class _CourtFloatingBottomBar extends StatelessWidget {
               label: Text('Dashboard'),
             ),
             BottomBarItem(
+              icon: Icon(Icons.event_note_outlined),
+              selectedIcon: Icon(Icons.event_note),
+              label: Text('Booking'),
+            ),
+            BottomBarItem(
               icon: Icon(Icons.sports_tennis_outlined),
               selectedIcon: Icon(Icons.sports_tennis),
               label: Text('Court'),
@@ -563,7 +841,7 @@ class _CourtFloatingBottomBar extends StatelessWidget {
         offset: 14,
         borderRadius: BorderRadius.all(Radius.circular(28)),
       ),
-      theme: BottomBarThemeData.pill(accent: const Color(0xFF064E3B)),
+      theme: BottomBarThemeData.pill(accent: CourtColors.primary),
       body: BottomBarBodyPadding(child: body),
       child: BottomBarItems(
         selectedIndex: selectedIndex,
@@ -744,6 +1022,164 @@ class _StateMessage extends StatelessWidget {
             label: Text(actionLabel),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _CourtCategoryChart extends StatelessWidget {
+  const _CourtCategoryChart({required this.courts});
+
+  final List<_Court> courts;
+
+  @override
+  Widget build(BuildContext context) {
+    final counts = <String, int>{};
+    for (final court in courts) {
+      final category = court.sportType.replaceAll('_', ' ');
+      counts.update(category, (count) => count + 1, ifAbsent: () => 1);
+    }
+    final maxCount = counts.values.fold<int>(0, (max, count) {
+      return count > max ? count : max;
+    });
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(CourtSpacing.large),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Distribusi Court',
+              style: Theme.of(context).textTheme.titleMedium,
+            ),
+            const SizedBox(height: CourtSpacing.small),
+            Text(
+              'Total Court: ${courts.length}',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+            const SizedBox(height: CourtSpacing.large),
+            if (counts.isEmpty)
+              Text(
+                'Belum ada data Court untuk ditampilkan.',
+                style: Theme.of(context).textTheme.bodySmall,
+              )
+            else
+              SizedBox(
+                height: 170,
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (final entry in counts.entries)
+                        SizedBox(
+                          width: 88,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.end,
+                            children: [
+                              Text(
+                                '${entry.value}',
+                                style: Theme.of(context).textTheme.titleSmall
+                                    ?.copyWith(
+                                      color: CourtColors.primary,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                              ),
+                              const SizedBox(height: CourtSpacing.small),
+                              Container(
+                                width: 30,
+                                height: (84 * entry.value / maxCount)
+                                    .clamp(12, 84)
+                                    .toDouble(),
+                                decoration: BoxDecoration(
+                                  color: CourtColors.secondary,
+                                  borderRadius: BorderRadius.circular(
+                                    CourtRadius.small,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: CourtSpacing.small),
+                              Text(
+                                entry.key,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProfileMenuItem extends StatelessWidget {
+  const _ProfileMenuItem({
+    required this.icon,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+    this.color = CourtColors.primaryText,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListTile(
+      onTap: onTap,
+      leading: Icon(icon, color: color),
+      title: Text(title, style: TextStyle(color: color)),
+      subtitle: subtitle == null ? null : Text(subtitle!),
+      trailing: const Icon(
+        Icons.chevron_right,
+        color: CourtColors.secondaryText,
+      ),
+    );
+  }
+}
+
+class _OwnerBookingsUnavailable extends StatelessWidget {
+  const _OwnerBookingsUnavailable();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(CourtSpacing.large),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.event_busy_outlined,
+              size: 44,
+              color: CourtColors.secondaryText,
+            ),
+            const SizedBox(height: CourtSpacing.medium),
+            Text(
+              'Booking Owner',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: CourtSpacing.small),
+            Text(
+              'Daftar Booking Owner belum tersedia dari aplikasi saat ini.',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ],
+        ),
       ),
     );
   }

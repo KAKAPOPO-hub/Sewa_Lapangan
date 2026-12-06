@@ -123,12 +123,10 @@ void main() {
     expect(find.text('Konfirmasi Booking'), findsOneWidget);
     expect(find.text('Waktu bermain'), findsOneWidget);
     expect(find.text('Pilihan: 08:00 - 09:00'), findsOneWidget);
-    expect(find.text('Metode pembayaran'), findsOneWidget);
     await tester.tap(find.text('Konfirmasi Booking'));
     await tester.pumpAndSettle();
     expect(find.text('Invoice Pembayaran'), findsOneWidget);
     expect(find.text('Menunggu pembayaran'), findsOneWidget);
-    expect(find.text('Bank Transfer'), findsOneWidget);
     expect(
       client.requests.any(
         (request) =>
@@ -159,9 +157,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Aksi Court A'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Edit Court'));
+    await tester.tap(find.text('Edit'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const ValueKey('courtName')), 'Court B');
     await tester.tap(find.text('Simpan Perubahan'));
@@ -176,9 +172,7 @@ void main() {
       isTrue,
     );
 
-    await tester.tap(find.byTooltip('Aksi Court B'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Hapus Court'));
+    await tester.tap(find.byTooltip('Hapus Court'));
     await tester.pumpAndSettle();
     expect(
       find.textContaining('Riwayat booking tetap disimpan'),

@@ -3,6 +3,7 @@ import 'package:mobile/pages/home.dart';
 import 'package:mobile/pages/login.dart';
 import 'package:mobile/pages/register.dart';
 import 'package:mobile/services/api.dart';
+import 'package:mobile/theme/app_theme.dart';
 
 void main() {
   runApp(const MyApp());
@@ -15,6 +16,7 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
+      theme: CourtTheme.light,
       home: const AuthGate(),
       routes: {
         '/login': (context) => const LoginPage(),

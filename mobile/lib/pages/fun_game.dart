@@ -1,8 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:mobile/theme/app_theme.dart';
 import 'package:mobile/utils/price_format.dart';
 
 class FunGamePage extends StatefulWidget {
-  const FunGamePage({super.key});
+  const FunGamePage({this.embedded = false, super.key});
+
+  final bool embedded;
 
   @override
   State<FunGamePage> createState() => _FunGamePageState();
@@ -54,69 +57,85 @@ class _FunGamePageState extends State<FunGamePage> {
     if (_joinedGameIds.contains(game.id)) return;
     setState(() => _joinedGameIds.add(game.id));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Berhasil bergabung dengan kegiatan!'),
-      ),
+      const SnackBar(content: Text('Berhasil bergabung dengan kegiatan!')),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Fun Game')),
-      body: ListView.builder(
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-        itemCount: _games.length,
-        itemBuilder: (context, index) {
-          final game = _games[index];
-          final joined = _joinedGameIds.contains(game.id);
-          return Card(
-            margin: const EdgeInsets.only(bottom: 12),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    game.title,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                          fontWeight: FontWeight.w700,
-                        ),
-                  ),
-                  const SizedBox(height: 10),
-                  _InfoRow(
-                    icon: Icons.sports_soccer_outlined,
-                    text: game.category,
-                  ),
-                  _InfoRow(
-                    icon: Icons.calendar_month_outlined,
-                    text: _formatDate(game.playDate),
-                  ),
-                  _InfoRow(
-                    icon: Icons.schedule_outlined,
-                    text: '${_formatHour(game.startHour)} WIB',
-                  ),
-                  _InfoRow(
-                    icon: Icons.groups_outlined,
-                    text: 'Maksimal ${game.maxPlayers} peserta',
-                  ),
-                  _InfoRow(
-                    icon: Icons.payments_outlined,
-                    text: 'Rp ${formatPrice(game.feePerPerson)} / orang',
-                  ),
-                  const SizedBox(height: 12),
-                  SizedBox(
-                    width: double.infinity,
-                    child: FilledButton(
-                      onPressed: joined ? null : () => _joinGame(game),
-                      child: Text(joined ? 'Sudah Bergabung' : 'Ikut Kegiatan'),
-                    ),
-                  ),
-                ],
+    final list = Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 850),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(
+            CourtSpacing.large,
+            CourtSpacing.large,
+            CourtSpacing.large,
+            CourtSpacing.extraLarge,
+          ),
+          children: [
+            if (widget.embedded) ...[
+              Text(
+                'Olahraga bareng komunitas',
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: CourtSpacing.small),
+              Text(
+                'Pilih kegiatan dan bergabung dengan pemain lain.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: CourtSpacing.large),
+            ],
+            for (final game in _games) _gameCard(context, game),
+          ],
+        ),
+      ),
+    );
+    return widget.embedded
+        ? list
+        : Scaffold(
+            appBar: AppBar(title: const Text('Fun Game')),
+            body: list,
+          );
+  }
+
+  Widget _gameCard(BuildContext context, _FunGame game) {
+    final joined = _joinedGameIds.contains(game.id);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(CourtSpacing.large),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(game.title, style: Theme.of(context).textTheme.titleMedium),
+            const SizedBox(height: CourtSpacing.medium),
+            _InfoRow(icon: Icons.sports_soccer_outlined, text: game.category),
+            _InfoRow(
+              icon: Icons.calendar_month_outlined,
+              text: _formatDate(game.playDate),
+            ),
+            _InfoRow(
+              icon: Icons.schedule_outlined,
+              text: '${_formatHour(game.startHour)} WIB',
+            ),
+            _InfoRow(
+              icon: Icons.groups_outlined,
+              text: 'Maksimal ${game.maxPlayers} peserta',
+            ),
+            _InfoRow(
+              icon: Icons.payments_outlined,
+              text: 'Rp ${formatPrice(game.feePerPerson)} / orang',
+            ),
+            const SizedBox(height: CourtSpacing.medium),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: joined ? null : () => _joinGame(game),
+                child: Text(joined ? 'Sudah Bergabung' : 'Ikut Kegiatan'),
               ),
             ),
-          );
-        },
+          ],
+        ),
       ),
     );
   }
@@ -145,8 +164,7 @@ class _FunGamePageState extends State<FunGamePage> {
     return '$day ${months[month]} ${parts[0]}';
   }
 
-  String _formatHour(int hour) =>
-      '${hour.toString().padLeft(2, '0')}:00';
+  String _formatHour(int hour) => '${hour.toString().padLeft(2, '0')}:00';
 }
 
 class _FunGame {

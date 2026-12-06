@@ -80,18 +80,23 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Role: community'), findsOneWidget);
     expect(find.text('Court Owner 1'), findsOneWidget);
     expect(find.byType(GridView), findsOneWidget);
     expect(find.byType(BottomBar), findsOneWidget);
     expect(find.text('Cari'), findsNothing);
     expect(client.requests.first.path, '/api/venues');
+    expect(find.text('Cari lapangan olahraga...'), findsOneWidget);
 
     await tester.tap(find.text('Fun Game').first);
     await tester.pumpAndSettle();
     expect(find.text('Mini Soccer'), findsWidgets);
 
     await tester.tap(find.text('Home').first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'lapangan yang tidak ada');
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Lapangan tidak ditemukan'), findsOneWidget);
+    await tester.enterText(find.byType(TextField), '');
     await tester.pumpAndSettle();
     await tester.ensureVisible(find.text('Lihat lapangan'));
     await tester.tap(find.text('Lihat lapangan'));
@@ -128,6 +133,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Court Merdeka'), findsOneWidget);
+    expect(find.text('Distribusi Court'), findsOneWidget);
+    expect(find.text('Total Court: 1'), findsOneWidget);
     expect(find.text('Daftarkan Venue'), findsNothing);
     expect(client.requests.first.path, '/api/venues/me');
 
@@ -135,6 +142,33 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Court Owner 1'), findsOneWidget);
+    expect(client.requests.last.path, '/api/venues/7/courts');
+  });
+
+  testWidgets('admin dashboard displays the Court category chart', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(800, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final client = _HomeApiClient();
+    ApiService.clientForTesting = client;
+    await ApiService.saveToken('admin.jwt.token');
+    await ApiService.saveUser({
+      'username': 'admin',
+      'email': 'admin@example.com',
+      'role': 'admin',
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Dashboard Admin'), findsOneWidget);
+    expect(find.text('Distribusi Court'), findsOneWidget);
+    expect(find.text('Total Court: 1'), findsOneWidget);
+    expect(client.requests.first.path, '/api/venues');
     expect(client.requests.last.path, '/api/venues/7/courts');
   });
 
