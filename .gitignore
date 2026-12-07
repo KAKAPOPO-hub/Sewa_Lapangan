@@ -49,3 +49,12 @@ mobile/linux/flutter/ephemeral/
 .idea/
 *.swp
 *.swo
+
+PRD.md
+SKILL.md
+AGENTS.md
+DESAIND.md
+skills-lock.json
+.opencode/
+.agents/
+anti-slop/

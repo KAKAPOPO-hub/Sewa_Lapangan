@@ -23,7 +23,7 @@ void main() {
   testWidgets('login page opens registration page', (
     WidgetTester tester,
   ) async {
-    tester.view.physicalSize = const Size(800, 900);
+    tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
@@ -31,15 +31,17 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Sign in Your Account'), findsOneWidget);
-    expect(find.text('Google'), findsOneWidget);
-    expect(find.text('X'), findsNWidgets(2));
+    expect(find.text('Masuk ke akun'), findsOneWidget);
+    expect(find.text('Daftar'), findsOneWidget);
+    expect(find.text('Google (segera hadir)'), findsNothing);
+    expect(tester.takeException(), isNull);
 
-    await tester.tap(find.text('Sign Up'));
+    await tester.tap(find.text('Daftar'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Create Your Account'), findsOneWidget);
-    expect(find.text('Confirm Your Password'), findsOneWidget);
+    expect(find.text('Buat akun'), findsOneWidget);
+    expect(find.text('Konfirmasi password'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('login form validates required fields', (
@@ -53,7 +55,7 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Sign In'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Masuk'));
     await tester.pumpAndSettle();
 
     expect(find.text('Email tidak boleh kosong'), findsOneWidget);
@@ -85,31 +87,93 @@ void main() {
     expect(find.byType(BottomBar), findsOneWidget);
     expect(find.text('Cari'), findsNothing);
     expect(client.requests.first.path, '/api/venues');
-    expect(find.text('Cari lapangan olahraga...'), findsOneWidget);
+    expect(find.text('Cari lapangan...'), findsOneWidget);
 
-    await tester.tap(find.text('Fun Game').first);
-    await tester.pumpAndSettle();
-    expect(find.text('Mini Soccer'), findsWidgets);
-
-    await tester.tap(find.text('Home').first);
-    await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'lapangan yang tidak ada');
     await tester.pumpAndSettle();
     expect(find.textContaining('Lapangan tidak ditemukan'), findsOneWidget);
     await tester.enterText(find.byType(TextField), '');
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Lihat lapangan'));
-    await tester.tap(find.text('Lihat lapangan'));
+    await tester.drag(find.byType(ListView).first, const Offset(0, -250));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Lihat jadwal'));
     await tester.pumpAndSettle();
 
     expect(find.text('Detail Court'), findsOneWidget);
-    expect(client.requests.last.path, '/api/courts/3');
+    expect(
+      client.requests.map((request) => request.path),
+      contains('/api/courts/3'),
+    );
 
     await tester.pageBack();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Profil').first);
     await tester.pumpAndSettle();
     expect(find.text('tester@example.com'), findsOneWidget);
+  });
+
+  testWidgets('home fits a phone width without overflow', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    ApiService.clientForTesting = _HomeApiClient();
+    await ApiService.saveToken('test.jwt.token');
+    await ApiService.saveUser({
+      'username': 'tester',
+      'email': 'tester@example.com',
+      'role': 'community',
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(ListView).first, const Offset(0, -500));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Court Owner 1'), findsOneWidget);
+    final grid = tester.widget<GridView>(find.byType(GridView));
+    expect(
+      (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+          .crossAxisCount,
+      2,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('bottom navigation keeps four tabs on a narrow phone', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    ApiService.clientForTesting = _HomeApiClient();
+    await ApiService.saveToken('test.jwt.token');
+    await ApiService.saveUser({
+      'username': 'tester',
+      'email': 'tester@example.com',
+      'role': 'user',
+    });
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Home'), findsWidgets);
+    expect(find.text('Fun Game'), findsWidgets);
+    expect(find.text('Booking'), findsWidgets);
+    expect(find.text('Profil'), findsWidgets);
+    final grid = tester.widget<GridView>(find.byType(GridView));
+    expect(
+      (grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount)
+          .crossAxisCount,
+      1,
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('owner dashboard loads its venue and opens its Court list', (
@@ -138,6 +202,11 @@ void main() {
     expect(find.text('Daftarkan Venue'), findsNothing);
     expect(client.requests.first.path, '/api/venues/me');
 
+    await tester.scrollUntilVisible(
+      find.widgetWithText(FilledButton, 'Kelola Court'),
+      300,
+      scrollable: find.byType(Scrollable).first,
+    );
     await tester.tap(find.widgetWithText(FilledButton, 'Kelola Court'));
     await tester.pumpAndSettle();
 
@@ -165,7 +234,7 @@ void main() {
     await tester.pumpWidget(const MyApp());
     await tester.pumpAndSettle();
 
-    expect(find.text('Dashboard Admin'), findsOneWidget);
+    expect(find.text('Welcome Back'), findsOneWidget);
     expect(find.text('Distribusi Court'), findsOneWidget);
     expect(find.text('Total Court: 1'), findsOneWidget);
     expect(client.requests.first.path, '/api/venues');
@@ -250,6 +319,7 @@ class _HomeApiClient extends http.BaseClient {
     final isOwnerVenue = request.url.path == '/api/venues/me';
     final isCourtList = request.url.path == '/api/venues/7/courts';
     final isCourtDetail = request.url.path == '/api/courts/3';
+    final isOwnerBookings = request.url.path == '/api/owner/bookings';
     final venue = {
       'id': 7,
       'ownerId': 42,
@@ -300,6 +370,12 @@ class _HomeApiClient extends http.BaseClient {
               ],
             },
           }
+        : isOwnerBookings
+        ? {
+            'success': true,
+            'message': 'Owner bookings fetched successfully',
+            'data': {'bookings': []},
+          }
         : isCourtDetail
         ? {
             'success': true,
@@ -324,6 +400,7 @@ class _HomeApiClient extends http.BaseClient {
       isVenueList ||
               isVenueDetail ||
               isOwnerVenue ||
+              isOwnerBookings ||
               isCourtList ||
               isCourtDetail
           ? 200

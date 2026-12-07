@@ -8,6 +8,7 @@ import venueRoutes from "./routes/venue.routes";
 import courtRoutes from "./routes/court.routes";
 import bookingRoutes from "./routes/booking.routes";
 import paymentRoutes from "./routes/payment.routes";
+import funGameRoutes from "./routes/fun-game.routes";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 5000;
@@ -23,6 +24,7 @@ app.use("/api/venues", venueRoutes);
 app.use("/api", courtRoutes);
 app.use("/api", bookingRoutes);
 app.use("/api/payments", paymentRoutes);
+app.use("/api/fun-games", funGameRoutes);
 
 app.use((_req, res) => {
   res.status(404).json({ success: false, message: "Route tidak ditemukan" });

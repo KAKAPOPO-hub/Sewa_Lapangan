@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mobile/services/api.dart';
+import 'package:mobile/theme/app_theme.dart';
 
 class EditCourtPage extends StatefulWidget {
   const EditCourtPage({
@@ -60,13 +61,18 @@ class _EditCourtPageState extends State<EditCourtPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Edit Court')),
+      appBar: AppBar(),
       body: SafeArea(
         child: Form(
           key: _formKey,
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
+              Text(
+                'Edit Court',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: CourtSpacing.medium),
               TextFormField(
                 key: const ValueKey('courtName'),
                 controller: _nameController,

@@ -1,7 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:mobile/services/api.dart';
-import 'package:mobile/pages/payment.dart';
-import 'package:mobile/utils/price_format.dart';
+
+import '../services/api.dart';
+import '../theme/app_theme.dart';
+import '../utils/price_format.dart';
+import '../widget/court_status_badge.dart';
+import 'payment.dart';
 
 class CourtDetailPage extends StatefulWidget {
   const CourtDetailPage({required this.courtId, super.key});
@@ -13,13 +16,16 @@ class CourtDetailPage extends StatefulWidget {
 }
 
 class _CourtDetailPageState extends State<CourtDetailPage> {
-  late Future<Map<String, dynamic>> _courtFuture;
+  static const String _paymentMethod = 'bank_transfer';
+
+  late Future<_CourtDetailData> _courtFuture;
   late Future<bool> _canBookFuture;
   DateTime _bookingDate = DateTime.now();
   int _startHour = 8;
   int _endHour = 9;
-  final String _paymentMethod = 'bank_transfer';
   bool _isBooking = false;
+  bool _isLoadingSlots = false;
+  String? _slotError;
   Set<int> _bookedHours = <int>{};
 
   @override
@@ -34,13 +40,33 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
     return session?.user['role']?.toString() == 'user';
   }
 
-  Future<Map<String, dynamic>> _fetchCourt() async {
+  Future<_CourtDetailData> _fetchCourt() async {
     final response = await ApiService.getCourt(widget.courtId);
     final data = response['data'];
     if (data is! Map || data['court'] is! Map) {
       throw const FormatException('Data detail Court tidak ditemukan');
     }
-    return Map<String, dynamic>.from(data['court'] as Map);
+    final court = Map<String, dynamic>.from(data['court'] as Map);
+
+    _CourtVenue? venue;
+    final venueId = court['venueId'];
+    if (venueId is num) {
+      try {
+        final venueResponse = await ApiService.get(
+          '/venues/${venueId.toInt()}',
+        );
+        final venueData = venueResponse['data'];
+        if (venueData is Map && venueData['venue'] is Map) {
+          venue = _CourtVenue.fromJson(
+            Map<String, dynamic>.from(venueData['venue'] as Map),
+          );
+        }
+      } catch (_) {
+        venue = null;
+      }
+    }
+
+    return _CourtDetailData(court: court, venue: venue);
   }
 
   void _reloadCourt() {
@@ -53,102 +79,264 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Detail Court')),
-      body: FutureBuilder<Map<String, dynamic>>(
+      body: FutureBuilder<_CourtDetailData>(
         future: _courtFuture,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
+            return const _DetailLoading();
           }
           if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Detail Court gagal dimuat: ${snapshot.error}',
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton(
-                      onPressed: _reloadCourt,
-                      child: const Text('Muat ulang'),
-                    ),
-                  ],
-                ),
-              ),
+            return _DetailState(
+              icon: Icons.cloud_off_outlined,
+              title: 'Detail Court gagal dimuat',
+              message: snapshot.error.toString(),
+              onRetry: _reloadCourt,
             );
           }
 
-          final court = snapshot.data!;
+          final data = snapshot.data!;
+          final court = data.court;
           final imageUrl = _optionalString(court, 'imageUrl');
           final description = _optionalString(court, 'description');
           final status = _requiredString(court, 'status');
+          final isActive = status == 'active';
+          final price = _requiredInt(court, 'pricePerHour');
+          final venue = data.venue;
+
           return Column(
             children: [
               Expanded(
                 child: ListView(
-                  padding: const EdgeInsets.all(20),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
-                      child: imageUrl == null || imageUrl.trim().isEmpty
-                          ? _imagePlaceholder()
-                          : Image.network(
-                              imageUrl.trim(),
-                              height: 220,
-                              fit: BoxFit.cover,
-                              errorBuilder: (_, _, _) => _imagePlaceholder(),
-                            ),
+                    _CourtImage(
+                      imageUrl: imageUrl,
+                      courtName: _requiredString(court, 'name'),
                     ),
-                    const SizedBox(height: 20),
+                    const SizedBox(height: CourtSpacing.large),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: CourtColors.lightGreen,
+                            borderRadius: BorderRadius.circular(
+                              CourtRadius.small,
+                            ),
+                          ),
+                          child: Text(
+                            _formatSport(_requiredString(court, 'sportType')),
+                            style: const TextStyle(
+                              color: CourtColors.primary,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                        const Spacer(),
+                        CourtStatusBadge(
+                          label: isActive ? 'Aktif' : 'Nonaktif',
+                          icon: isActive
+                              ? Icons.check_circle_outline
+                              : Icons.pause_circle_outline,
+                          tone: isActive
+                              ? CourtStatusTone.success
+                              : CourtStatusTone.warning,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: CourtSpacing.medium),
                     Text(
                       _requiredString(court, 'name'),
                       style: Theme.of(context).textTheme.headlineSmall,
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Jenis olahraga: ${_requiredString(court, 'sportType')}',
+                    if (venue != null) ...[
+                      const SizedBox(height: CourtSpacing.medium),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          const Icon(
+                            Icons.location_on_outlined,
+                            size: 20,
+                            color: CourtColors.primary,
+                          ),
+                          const SizedBox(width: CourtSpacing.small),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  venue.name,
+                                  style: Theme.of(context).textTheme.titleSmall,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  venue.address,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: CourtSpacing.large),
+                    Container(
+                      padding: const EdgeInsets.all(CourtSpacing.large),
+                      decoration: BoxDecoration(
+                        color: CourtColors.lightGreen,
+                        borderRadius: BorderRadius.circular(CourtRadius.card),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 42,
+                            height: 42,
+                            decoration: BoxDecoration(
+                              color: CourtColors.surface,
+                              borderRadius: BorderRadius.circular(
+                                CourtRadius.control,
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.payments_outlined,
+                              color: CourtColors.primary,
+                            ),
+                          ),
+                          const SizedBox(width: CourtSpacing.medium),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Harga sewa',
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                                const SizedBox(height: 2),
+                                Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      TextSpan(
+                                        text: 'Rp ${formatPrice(price)}',
+                                        style: const TextStyle(
+                                          color: CourtColors.primaryText,
+                                          fontSize: 24,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      const TextSpan(
+                                        text: ' / jam',
+                                        style: TextStyle(
+                                          color: CourtColors.secondaryText,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Harga per jam: Rp ${formatPrice(_requiredInt(court, 'pricePerHour'))}',
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Status: ${status == 'active' ? 'Aktif' : 'Nonaktif'}',
+                    const SizedBox(height: CourtSpacing.large),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _FactTile(
+                            icon: Icons.sports_tennis_outlined,
+                            label: 'Jenis',
+                            value: _formatSport(
+                              _requiredString(court, 'sportType'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: CourtSpacing.medium),
+                        Expanded(
+                          child: _FactTile(
+                            icon: Icons.schedule_outlined,
+                            label: 'Jam buka',
+                            value: venue == null
+                                ? 'Ikuti venue'
+                                : '${_formatHour(venue.openHour)} - ${_formatHour(venue.closeHour)}',
+                          ),
+                        ),
+                      ],
                     ),
                     if (description != null &&
                         description.trim().isNotEmpty) ...[
-                      const SizedBox(height: 16),
+                      const SizedBox(height: CourtSpacing.large),
                       Text(
-                        'Deskripsi',
+                        'Tentang lapangan',
                         style: Theme.of(context).textTheme.titleMedium,
                       ),
-                      const SizedBox(height: 4),
+                      const SizedBox(height: CourtSpacing.small),
                       Text(description),
                     ],
+                    const SizedBox(height: CourtSpacing.large),
+                    Container(
+                      padding: const EdgeInsets.all(CourtSpacing.medium),
+                      decoration: BoxDecoration(
+                        color: CourtColors.surface,
+                        border: Border.all(color: CourtColors.border),
+                        borderRadius: BorderRadius.circular(
+                          CourtRadius.control,
+                        ),
+                      ),
+                      child: const Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 18,
+                            color: CourtColors.secondaryText,
+                          ),
+                          SizedBox(width: CourtSpacing.small),
+                          Expanded(
+                            child: Text(
+                              'Jadwal yang sedang menunggu pembayaran atau sudah dibayar tidak bisa dipesan lagi.',
+                              style: TextStyle(
+                                color: CourtColors.secondaryText,
+                                height: 1.45,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ],
                 ),
               ),
               FutureBuilder<bool>(
                 future: _canBookFuture,
                 builder: (context, canBookSnapshot) {
-                  if (canBookSnapshot.data != true || status != 'active') {
+                  if (canBookSnapshot.data != true || !isActive) {
                     return const SizedBox.shrink();
                   }
-                  return SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                      child: SizedBox(
-                        width: double.infinity,
-                        height: 52,
-                        child: FilledButton.icon(
-                          onPressed: _openBookingSheet,
-                          icon: const Icon(Icons.calendar_month),
-                          label: const Text('Booking Sekarang'),
+                  return Container(
+                    decoration: const BoxDecoration(
+                      color: CourtColors.background,
+                      border: Border(
+                        top: BorderSide(color: CourtColors.border),
+                      ),
+                    ),
+                    child: SafeArea(
+                      top: false,
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 52,
+                          child: FilledButton.icon(
+                            onPressed: () => _openBookingSheet(data),
+                            icon: const Icon(Icons.calendar_month_outlined),
+                            label: const Text('Pilih jadwal'),
+                          ),
                         ),
                       ),
                     ),
@@ -167,7 +355,8 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
       '${date.month.toString().padLeft(2, '0')}-'
       '${date.day.toString().padLeft(2, '0')}';
 
-  Future<void> _refreshBookedSlots() async {
+  Future<void> _loadBookedSlots() async {
+    _slotError = null;
     try {
       final response = await ApiService.getBookedSlots(
         courtId: widget.courtId,
@@ -189,31 +378,44 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
           }
         }
       }
-      if (mounted) {
-        setState(() => _bookedHours = bookedHours);
-      }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _bookedHours = <int>{});
-      }
+      _bookedHours = bookedHours;
+    } catch (error) {
+      _bookedHours = <int>{};
+      _slotError =
+          'Jadwal terisi tidak dapat dimuat. ${error.toString().replaceFirst('Exception: ', '')}';
     }
   }
 
-  Future<void> _openBookingSheet() async {
+  Future<void> _openBookingSheet(_CourtDetailData data) async {
     if (!mounted) return;
-    await _refreshBookedSlots();
+    setState(() {
+      _isLoadingSlots = true;
+      _slotError = null;
+    });
+    await _loadBookedSlots();
+    _normalizeSelection(data);
     if (!mounted) return;
+    setState(() => _isLoadingSlots = false);
+
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
+      useSafeArea: true,
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setSheetState) {
+            final starts = _availableStartHours(data);
+            final durations = _availableDurations(data);
+            final selectedDuration = _endHour - _startHour;
+            final total =
+                _requiredInt(data.court, 'pricePerHour') * selectedDuration;
+            final bookedRanges = _bookedRangeLabels();
+
             return Padding(
               padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 20,
+                left: 16,
+                right: 16,
+                top: 10,
                 bottom: MediaQuery.viewInsetsOf(context).bottom + 20,
               ),
               child: SingleChildScrollView(
@@ -221,15 +423,50 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      'Booking Lapangan',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        fontWeight: FontWeight.w700,
+                    Center(
+                      child: Container(
+                        width: 40,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: CourtColors.border,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
                       ),
                     ),
-                    const SizedBox(height: 16),
-                    OutlinedButton.icon(
-                      onPressed: _isBooking
+                    const SizedBox(height: CourtSpacing.medium),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Pilih jadwal',
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.headlineSmall,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                _requiredString(data.court, 'name'),
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Tutup jadwal',
+                          onPressed: _isBooking
+                              ? null
+                              : () => Navigator.of(sheetContext).pop(),
+                          icon: const Icon(Icons.close),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: CourtSpacing.medium),
+                    InkWell(
+                      onTap: _isBooking
                           ? null
                           : () async {
                               final picked = await showDatePicker(
@@ -239,131 +476,293 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
                                 lastDate: DateTime.now().add(
                                   const Duration(days: 365),
                                 ),
+                                helpText: 'Pilih tanggal bermain',
+                                cancelText: 'Batal',
+                                confirmText: 'Pilih',
                               );
-                              if (picked != null) {
-                                setSheetState(() => _bookingDate = picked);
-                                await _refreshBookedSlots();
-                                if (!mounted) return;
-                                setSheetState(() {});
-                              }
+                              if (picked == null) return;
+                              setSheetState(() {
+                                _bookingDate = picked;
+                                _bookedHours = <int>{};
+                                _slotError = null;
+                                _isLoadingSlots = true;
+                              });
+                              await _loadBookedSlots();
+                              if (!mounted) return;
+                              setSheetState(() {
+                                _normalizeSelection(data);
+                                _isLoadingSlots = false;
+                              });
                             },
-                      icon: const Icon(Icons.calendar_today),
-                      label: Text(_formatBookingDate(_bookingDate)),
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Waktu bermain',
-                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            initialValue: _startHour,
-                            decoration: const InputDecoration(
-                              labelText: 'Jam mulai',
-                              border: OutlineInputBorder(),
+                      borderRadius: BorderRadius.circular(CourtRadius.control),
+                      child: Container(
+                        padding: const EdgeInsets.all(CourtSpacing.medium),
+                        decoration: BoxDecoration(
+                          border: Border.all(color: CourtColors.border),
+                          borderRadius: BorderRadius.circular(
+                            CourtRadius.control,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(
+                              Icons.calendar_today_outlined,
+                              color: CourtColors.primary,
                             ),
-                            items: List.generate(
-                              23,
-                              (hour) => DropdownMenuItem(
-                                value: hour,
-                                enabled: !_bookedHours.contains(hour),
-                                child: Text(
-                                  '${hour.toString().padLeft(2, '0')}:00',
-                                ),
+                            const SizedBox(width: CourtSpacing.medium),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Tanggal bermain',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    _formatBookingDate(_bookingDate),
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleSmall,
+                                  ),
+                                ],
                               ),
                             ),
-                            onChanged: _isBooking
-                                ? null
-                                : (value) {
-                                    if (value != null) {
-                                      setSheetState(() {
-                                        _startHour = value;
-                                        if (_endHour <= _startHour) {
-                                          _endHour = _startHour + 1;
-                                        }
-                                      });
-                                    }
-                                  },
+                            const Icon(
+                              Icons.edit_calendar_outlined,
+                              color: CourtColors.secondaryText,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: CourtSpacing.large),
+                    if (_isLoadingSlots)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(
+                          vertical: CourtSpacing.large,
+                        ),
+                        child: Center(
+                          child: Column(
+                            children: [
+                              CircularProgressIndicator(),
+                              SizedBox(height: CourtSpacing.small),
+                              Text('Memuat jam yang tersedia...'),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: DropdownButtonFormField<int>(
-                            initialValue: _endHour,
-                            decoration: const InputDecoration(
-                              labelText: 'Jam selesai',
-                              border: OutlineInputBorder(),
+                      )
+                    else ...[
+                      if (_slotError != null) ...[
+                        Container(
+                          padding: const EdgeInsets.all(CourtSpacing.medium),
+                          decoration: BoxDecoration(
+                            color: CourtColors.warningSurface,
+                            borderRadius: BorderRadius.circular(
+                              CourtRadius.control,
                             ),
-                            items: List.generate(24, (index) => index + 1)
-                                .where(
-                                  (hour) =>
-                                      hour > _startHour &&
-                                      !_isRangeBooked(_startHour, hour),
-                                )
-                                .map(
-                                  (hour) => DropdownMenuItem(
-                                    value: hour,
-                                    child: Text(
-                                      '${hour.toString().padLeft(2, '0')}:00',
-                                    ),
-                                  ),
-                                )
-                                .toList(),
-                            onChanged: _isBooking
-                                ? null
-                                : (value) {
-                                    if (value != null) {
-                                      setSheetState(() => _endHour = value);
-                                    }
-                                  },
                           ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                _slotError!,
+                                style: const TextStyle(
+                                  color: CourtColors.warning,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                              const SizedBox(height: CourtSpacing.small),
+                              OutlinedButton(
+                                onPressed: () async {
+                                  setSheetState(() {
+                                    _isLoadingSlots = true;
+                                    _slotError = null;
+                                  });
+                                  await _loadBookedSlots();
+                                  if (!mounted) return;
+                                  setSheetState(() {
+                                    _normalizeSelection(data);
+                                    _isLoadingSlots = false;
+                                  });
+                                },
+                                child: const Text('Coba lagi'),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: CourtSpacing.medium),
+                      ],
+                      Text(
+                        'Jam mulai',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: CourtSpacing.small),
+                      if (starts.isEmpty)
+                        const Text(
+                          'Tidak ada jam tersedia pada tanggal ini. Pilih tanggal lain.',
+                          style: TextStyle(color: CourtColors.warning),
+                        )
+                      else
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final hour in starts)
+                              ChoiceChip(
+                                label: Text(_formatHour(hour)),
+                                selected: _startHour == hour,
+                                onSelected: _isBooking
+                                    ? null
+                                    : (_) {
+                                        setSheetState(() {
+                                          _startHour = hour;
+                                          final options = _availableDurations(
+                                            data,
+                                          );
+                                          _endHour =
+                                              hour +
+                                              (options.isEmpty
+                                                  ? 1
+                                                  : options.first);
+                                        });
+                                      },
+                              ),
+                          ],
+                        ),
+                      const SizedBox(height: CourtSpacing.large),
+                      Text(
+                        'Durasi',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: CourtSpacing.small),
+                      if (durations.isEmpty)
+                        const Text(
+                          'Pilih jam mulai lain untuk melihat durasi yang tersedia.',
+                          style: TextStyle(color: CourtColors.warning),
+                        )
+                      else
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final duration in durations)
+                              ChoiceChip(
+                                label: Text('$duration jam'),
+                                selected: selectedDuration == duration,
+                                onSelected: _isBooking
+                                    ? null
+                                    : (_) {
+                                        setSheetState(() {
+                                          _endHour = _startHour + duration;
+                                        });
+                                      },
+                              ),
+                          ],
+                        ),
+                      if (bookedRanges.isNotEmpty) ...[
+                        const SizedBox(height: CourtSpacing.large),
+                        Text(
+                          'Sudah dibooking',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: CourtSpacing.small),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final label in bookedRanges)
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: CourtColors.errorSurface,
+                                  borderRadius: BorderRadius.circular(
+                                    CourtRadius.small,
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Icon(
+                                      Icons.block,
+                                      size: 15,
+                                      color: CourtColors.error,
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      label,
+                                      style: const TextStyle(
+                                        color: CourtColors.error,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFF3F5F4),
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        'Pilihan: ${_formatHour(_startHour)} - ${_formatHour(_endHour)}',
-                        style: const TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: _bookedRangeLabels().map((label) {
-                        return Chip(
-                          avatar: const Icon(
-                            Icons.block,
-                            size: 16,
-                            color: Color(0xFFB42318),
+                      const SizedBox(height: CourtSpacing.large),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(CourtSpacing.medium),
+                        decoration: BoxDecoration(
+                          color: CourtColors.lightGreen,
+                          borderRadius: BorderRadius.circular(
+                            CourtRadius.control,
                           ),
-                          label: Text('$label sudah dibooking'),
-                          backgroundColor: const Color(0xFFFEE4E2),
-                          labelStyle: const TextStyle(
-                            color: Color(0xFFB42318),
-                            fontWeight: FontWeight.w600,
-                          ),
-                        );
-                      }).toList(),
-                    ),
-                    const SizedBox(height: 18),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    '${_formatHour(_startHour)} - ${_formatHour(_endHour)}',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleSmall,
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Total dihitung oleh backend saat booking dibuat.',
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: CourtSpacing.medium),
+                            Text(
+                              'Rp ${formatPrice(total)}',
+                              style: const TextStyle(
+                                color: CourtColors.primary,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: CourtSpacing.large),
                     SizedBox(
                       width: double.infinity,
                       height: 52,
                       child: FilledButton(
-                        onPressed: _isBooking
+                        onPressed:
+                            _isBooking ||
+                                _isLoadingSlots ||
+                                starts.isEmpty ||
+                                durations.isEmpty
                             ? null
                             : () => _submitBooking(sheetContext, setSheetState),
                         child: _isBooking
@@ -375,7 +774,7 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
                                   color: Colors.white,
                                 ),
                               )
-                            : const Text('Konfirmasi Booking'),
+                            : const Text('Lanjut ke pembayaran'),
                       ),
                     ),
                   ],
@@ -386,6 +785,41 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
         );
       },
     );
+  }
+
+  List<int> _availableStartHours(_CourtDetailData data) {
+    final open = data.venue?.openHour ?? 6;
+    final close = data.venue?.closeHour ?? 23;
+    final first = open.clamp(0, 23).toInt();
+    final last = close.clamp(1, 24).toInt();
+    return [
+      for (var hour = first; hour < last; hour++)
+        if (!_bookedHours.contains(hour)) hour,
+    ];
+  }
+
+  List<int> _availableDurations(_CourtDetailData data) {
+    if (_bookedHours.contains(_startHour)) return const <int>[];
+    final close = data.venue?.closeHour ?? 23;
+    final maxDuration = (close - _startHour).clamp(1, 4);
+    return [
+      for (var duration = 1; duration <= maxDuration; duration++)
+        if (!_isRangeBooked(_startHour, _startHour + duration)) duration,
+    ];
+  }
+
+  void _normalizeSelection(_CourtDetailData data) {
+    final starts = _availableStartHours(data);
+    if (starts.isEmpty) return;
+    if (!starts.contains(_startHour)) {
+      _startHour = starts.first;
+    }
+    final durations = _availableDurations(data);
+    if (durations.isEmpty) return;
+    final currentDuration = _endHour - _startHour;
+    if (!durations.contains(currentDuration)) {
+      _endHour = _startHour + durations.first;
+    }
   }
 
   Future<void> _submitBooking(
@@ -498,23 +932,17 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
       'Feb',
       'Mar',
       'Apr',
-      'May',
+      'Mei',
       'Jun',
       'Jul',
-      'Aug',
+      'Agu',
       'Sep',
-      'Oct',
+      'Okt',
       'Nov',
-      'Dec',
+      'Des',
     ];
     return '${date.day} ${months[date.month - 1]} ${date.year}';
   }
-
-  Widget _imagePlaceholder() => Container(
-    height: 220,
-    color: Colors.grey.shade200,
-    child: const Center(child: Icon(Icons.sports_tennis, size: 52)),
-  );
 
   String _requiredString(Map<String, dynamic> json, String key) {
     final value = json[key];
@@ -535,4 +963,215 @@ class _CourtDetailPageState extends State<CourtDetailPage> {
     if (value is String) return value;
     throw FormatException('Field Court "$key" tidak valid');
   }
+}
+
+class _CourtDetailData {
+  const _CourtDetailData({required this.court, required this.venue});
+
+  final Map<String, dynamic> court;
+  final _CourtVenue? venue;
+}
+
+class _CourtVenue {
+  const _CourtVenue({
+    required this.name,
+    required this.address,
+    required this.openHour,
+    required this.closeHour,
+  });
+
+  final String name;
+  final String address;
+  final int openHour;
+  final int closeHour;
+
+  factory _CourtVenue.fromJson(Map<String, dynamic> json) {
+    final name = json['name'];
+    final address = json['address'];
+    final openHour = json['openHour'];
+    final closeHour = json['closeHour'];
+    if (name is! String ||
+        address is! String ||
+        openHour is! num ||
+        closeHour is! num) {
+      throw const FormatException('Data venue tidak valid');
+    }
+    return _CourtVenue(
+      name: name,
+      address: address,
+      openHour: openHour.toInt(),
+      closeHour: closeHour.toInt(),
+    );
+  }
+}
+
+class _CourtImage extends StatelessWidget {
+  const _CourtImage({required this.imageUrl, required this.courtName});
+
+  final String? imageUrl;
+  final String courtName;
+
+  @override
+  Widget build(BuildContext context) {
+    final url = imageUrl?.trim();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(CourtRadius.banner),
+      child: AspectRatio(
+        aspectRatio: 16 / 10,
+        child: url == null || url.isEmpty
+            ? _placeholder()
+            : Image.network(
+                url,
+                fit: BoxFit.cover,
+                semanticLabel: 'Foto $courtName',
+                errorBuilder: (_, _, _) => _placeholder(),
+              ),
+      ),
+    );
+  }
+
+  Widget _placeholder() {
+    return Container(
+      color: CourtColors.surfaceMuted,
+      alignment: Alignment.center,
+      child: const Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(Icons.sports_tennis, size: 44, color: CourtColors.primary),
+          SizedBox(height: CourtSpacing.small),
+          Text(
+            'Foto lapangan belum tersedia',
+            style: TextStyle(
+              color: CourtColors.secondaryText,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FactTile extends StatelessWidget {
+  const _FactTile({
+    required this.icon,
+    required this.label,
+    required this.value,
+  });
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(CourtSpacing.medium),
+      decoration: BoxDecoration(
+        color: CourtColors.surface,
+        border: Border.all(color: CourtColors.border),
+        borderRadius: BorderRadius.circular(CourtRadius.control),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 20, color: CourtColors.primary),
+          const SizedBox(height: CourtSpacing.small),
+          Text(label, style: Theme.of(context).textTheme.bodySmall),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(
+              context,
+            ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailLoading extends StatelessWidget {
+  const _DetailLoading();
+
+  @override
+  Widget build(BuildContext context) {
+    return const Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(),
+          SizedBox(height: CourtSpacing.medium),
+          Text('Memuat detail lapangan...'),
+        ],
+      ),
+    );
+  }
+}
+
+class _DetailState extends StatelessWidget {
+  const _DetailState({
+    required this.icon,
+    required this.title,
+    required this.message,
+    required this.onRetry,
+  });
+
+  final IconData icon;
+  final String title;
+  final String message;
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.all(CourtSpacing.large),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 440),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  color: CourtColors.surfaceMuted,
+                  borderRadius: BorderRadius.circular(CourtRadius.card),
+                ),
+                child: Icon(icon, size: 30, color: CourtColors.secondaryText),
+              ),
+              const SizedBox(height: CourtSpacing.medium),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: CourtSpacing.medium),
+              OutlinedButton(
+                onPressed: onRetry,
+                child: const Text('Muat ulang'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+String _formatSport(String value) {
+  final words = value.replaceAll('_', ' ').split(' ');
+  return words
+      .where((word) => word.isNotEmpty)
+      .map((word) => '${word[0].toUpperCase()}${word.substring(1)}')
+      .join(' ');
 }

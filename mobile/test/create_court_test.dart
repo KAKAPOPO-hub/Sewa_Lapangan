@@ -59,7 +59,7 @@ void main() {
       'https://res.cloudinary.com/test/court-a.png',
     );
 
-    await tester.tap(find.byTooltip('Tambah Court'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Tambah Court'));
     await tester.pumpAndSettle();
 
     expect(find.text('Tambah Court'), findsOneWidget);
@@ -70,6 +70,11 @@ void main() {
   testWidgets('Court list opens details and shows Court fields', (
     tester,
   ) async {
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     final client = _OwnerCourtsApiClient();
     ApiService.clientForTesting = client;
 
@@ -83,9 +88,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Detail Court'), findsOneWidget);
-    expect(find.text('Jenis olahraga: badminton'), findsOneWidget);
-    expect(find.text('Harga per jam: Rp 80,000'), findsOneWidget);
+    expect(find.text('Harga sewa'), findsOneWidget);
+    expect(find.text('Badminton'), findsWidgets);
     expect(find.text('Court A description'), findsOneWidget);
+    expect(find.textContaining('Rp 80,000'), findsWidgets);
     expect(
       client.requests.any(
         (request) =>
@@ -115,18 +121,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(find.text('Booking Sekarang'), findsOneWidget);
-    await tester.tap(find.text('Booking Sekarang'));
+    expect(find.widgetWithText(FilledButton, 'Pilih jadwal'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Pilih jadwal'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Booking Lapangan'), findsOneWidget);
-    expect(find.text('Konfirmasi Booking'), findsOneWidget);
-    expect(find.text('Waktu bermain'), findsOneWidget);
-    expect(find.text('Pilihan: 08:00 - 09:00'), findsOneWidget);
-    await tester.tap(find.text('Konfirmasi Booking'));
+    expect(find.text('Tanggal bermain'), findsOneWidget);
+    expect(find.text('Jam mulai'), findsOneWidget);
+    expect(find.text('Durasi'), findsOneWidget);
+    expect(find.text('08:00 - 09:00'), findsOneWidget);
+    await tester.tap(find.text('Lanjut ke pembayaran'));
     await tester.pumpAndSettle();
     expect(find.text('Invoice Pembayaran'), findsOneWidget);
-    expect(find.text('Menunggu pembayaran'), findsOneWidget);
+    expect(find.text('Menunggu pembayaran'), findsWidgets);
     expect(
       client.requests.any(
         (request) =>

@@ -11,11 +11,13 @@ class OwnerCourtsPage extends StatefulWidget {
   const OwnerCourtsPage({
     required this.venueId,
     required this.venueName,
+    this.embedded = false,
     super.key,
   });
 
   final int venueId;
   final String venueName;
+  final bool embedded;
 
   @override
   State<OwnerCourtsPage> createState() => _OwnerCourtsPageState();
@@ -150,99 +152,104 @@ class _OwnerCourtsPageState extends State<OwnerCourtsPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Kelola Court'),
-        actions: [
-          IconButton(
-            tooltip: 'Tambah Court',
-            onPressed: _createCourt,
-            icon: const Icon(Icons.add),
-          ),
-          IconButton(
-            tooltip: 'Muat ulang Court',
-            onPressed: _reloadCourts,
-            icon: const Icon(Icons.refresh),
-          ),
-        ],
-      ),
-      body: FutureBuilder<List<_Court>>(
-        future: _courtsFuture,
-        builder: (context, snapshot) {
-          if (snapshot.connectionState != ConnectionState.done) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          if (snapshot.hasError) {
-            return _CourtStateMessage(
-              icon: Icons.cloud_off_outlined,
-              title: 'Court gagal dimuat',
-              message: snapshot.error.toString(),
-              actionLabel: 'Muat ulang',
-              onAction: _reloadCourts,
-            );
-          }
+    final body = FutureBuilder<List<_Court>>(
+      future: _courtsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState != ConnectionState.done) {
+          return const Center(child: CircularProgressIndicator());
+        }
+        if (snapshot.hasError) {
+          return _CourtStateMessage(
+            icon: Icons.cloud_off_outlined,
+            title: 'Court gagal dimuat',
+            message: snapshot.error.toString(),
+            actionLabel: 'Muat ulang',
+            onAction: _reloadCourts,
+          );
+        }
 
-          final allCourts = snapshot.data!;
-          final query = _query.trim().toLowerCase();
-          final courts = allCourts.where((court) {
-            return query.isEmpty ||
-                court.name.toLowerCase().contains(query) ||
-                court.sportType.toLowerCase().contains(query);
-          }).toList();
-          if (courts.isEmpty) {
-            return _CourtStateMessage(
-              icon: Icons.sports_tennis_outlined,
-              title: 'Belum ada Court',
-              message: 'Court untuk ${widget.venueName} akan tampil di sini.',
-              actionLabel: 'Muat ulang',
-              onAction: _reloadCourts,
-            );
-          }
+        final allCourts = snapshot.data!;
+        final query = _query.trim().toLowerCase();
+        final courts = allCourts.where((court) {
+          return query.isEmpty ||
+              court.name.toLowerCase().contains(query) ||
+              court.sportType.toLowerCase().contains(query);
+        }).toList();
 
-          return RefreshIndicator(
-            onRefresh: () async => _reloadCourts(),
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 950),
-                child: ListView(
-                  padding: const EdgeInsets.all(CourtSpacing.large),
-                  children: [
-                    Text(
-                      widget.venueName,
-                      style: Theme.of(context).textTheme.titleLarge,
+        return RefreshIndicator(
+          onRefresh: () async {
+            _reloadCourts();
+            await _courtsFuture;
+          },
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 950),
+              child: ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.all(CourtSpacing.large),
+                children: [
+                  Text(
+                    widget.venueName,
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: CourtSpacing.small),
+                  Text(
+                    'Kelola informasi dan ketersediaan lapangan.',
+                    style: Theme.of(context).textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: CourtSpacing.large),
+                  TextField(
+                    controller: _searchController,
+                    onChanged: (value) => setState(() => _query = value),
+                    decoration: const InputDecoration(
+                      hintText: 'Cari Court...',
+                      prefixIcon: Icon(Icons.search),
                     ),
-                    const SizedBox(height: CourtSpacing.small),
-                    Text(
-                      'Kelola informasi dan ketersediaan lapangan.',
-                      style: Theme.of(context).textTheme.bodySmall,
-                    ),
-                    const SizedBox(height: CourtSpacing.large),
-                    TextField(
-                      controller: _searchController,
-                      onChanged: (value) => setState(() => _query = value),
-                      decoration: const InputDecoration(
-                        hintText: 'Cari Court...',
-                        prefixIcon: Icon(Icons.search),
-                      ),
-                    ),
-                    const SizedBox(height: CourtSpacing.medium),
-                    FilledButton.icon(
-                      onPressed: _createCourt,
-                      icon: const Icon(Icons.add),
-                      label: const Text('Tambah Court'),
-                    ),
-                    const SizedBox(height: CourtSpacing.large),
-                    if (courts.isEmpty && query.isNotEmpty)
-                      const Center(child: Text('Court tidak ditemukan.')),
+                  ),
+                  const SizedBox(height: CourtSpacing.medium),
+                  FilledButton.icon(
+                    onPressed: _createCourt,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Tambah Court'),
+                  ),
+                  const SizedBox(height: CourtSpacing.large),
+                  if (allCourts.isEmpty)
+                    _CourtStateMessage(
+                      icon: Icons.sports_tennis_outlined,
+                      title: 'Belum ada Court',
+                      message:
+                          'Tambahkan lapangan pertama untuk ${widget.venueName}.',
+                      actionLabel: 'Tambah Court',
+                      onAction: _createCourt,
+                    )
+                  else if (courts.isEmpty)
+                    _CourtStateMessage(
+                      icon: Icons.search_off,
+                      title: 'Court tidak ditemukan',
+                      message: 'Coba kata kunci lain.',
+                      actionLabel: 'Hapus pencarian',
+                      onAction: _clearSearch,
+                    )
+                  else
                     for (final court in courts) _courtCard(court),
-                  ],
-                ),
+                ],
               ),
             ),
-          );
-        },
-      ),
+          ),
+        );
+      },
     );
+
+    if (widget.embedded) {
+      return body;
+    }
+
+    return Scaffold(appBar: AppBar(), body: body);
+  }
+
+  void _clearSearch() {
+    _searchController.clear();
+    setState(() => _query = '');
   }
 
   Widget _courtImagePlaceholder() => const CircleAvatar(
@@ -453,11 +460,7 @@ class _CourtStateMessage extends StatelessWidget {
             const SizedBox(height: 6),
             Text(message, textAlign: TextAlign.center),
             const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: onAction,
-              icon: const Icon(Icons.refresh),
-              label: Text(actionLabel),
-            ),
+            OutlinedButton(onPressed: onAction, child: Text(actionLabel)),
           ],
         ),
       ),

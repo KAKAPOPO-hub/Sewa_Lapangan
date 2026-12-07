@@ -15,6 +15,7 @@ class MyApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
+      title: 'COURT',
       debugShowCheckedModeBanner: false,
       theme: CourtTheme.light,
       home: const AuthGate(),

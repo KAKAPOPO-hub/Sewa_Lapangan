@@ -72,7 +72,7 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
 
   Widget _accessMessage(String message) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Create Venue')),
+      appBar: AppBar(),
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
@@ -88,13 +88,7 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
 
   Widget _buildForm() {
     return Scaffold(
-      appBar: AppBar(
-        title: const Text(
-          'Create Venue',
-          style: TextStyle(fontWeight: FontWeight.w700),
-        ),
-        backgroundColor: Colors.transparent,
-      ),
+      appBar: AppBar(),
       body: SafeArea(
         child: Form(
           key: _formKey,
@@ -103,14 +97,13 @@ class _CreateVenuePageState extends State<CreateVenuePage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                const Text(
-                  'Informasi venue',
-                  style: TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+                Text(
+                  'Daftarkan Venue',
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 6),
                 const Text(
                   'Lengkapi detail lapangan yang ingin Anda daftarkan.',
-                  style: TextStyle(color: Color(0xFF68736C)),
                 ),
                 const SizedBox(height: 22),
                 TextFormField(

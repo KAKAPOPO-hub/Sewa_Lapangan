@@ -9,7 +9,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 class ApiService {
   static const String _baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://192.168.100.62:5000/api',
+    defaultValue: 'https://5rtjfbbz-5000.asse.devtunnels.ms/api',
   );
   static const String _tokenKey = 'token';
   static const String _userKey = 'user';
@@ -73,7 +73,13 @@ class ApiService {
   static dynamic _handleResponse(http.Response response) {
     dynamic body;
     if (response.body.isNotEmpty) {
-      body = jsonDecode(response.body);
+      try {
+        body = jsonDecode(response.body);
+      } catch (_) {
+        throw Exception(
+          'Server mengirim respons tidak valid (${response.statusCode})',
+        );
+      }
     }
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return body;
@@ -102,6 +108,24 @@ class ApiService {
       throw Exception(message is String ? message : '$action gagal');
     }
     return response;
+  }
+
+  static Future<List<Map<String, dynamic>>> _getList(
+    String endpoint,
+    String key,
+    String action,
+  ) async {
+    final response = _responseData(await get(endpoint), action);
+    final data = response['data'];
+    if (data is! Map || data[key] is! List) {
+      throw FormatException('Data $action tidak ditemukan');
+    }
+    return (data[key] as List).map((item) {
+      if (item is! Map) {
+        throw FormatException('Data $action tidak valid');
+      }
+      return Map<String, dynamic>.from(item);
+    }).toList();
   }
 
   static Future<void> register({
@@ -316,6 +340,18 @@ class ApiService {
       }
       return Map<String, dynamic>.from(payment);
     }).toList();
+  }
+
+  static Future<List<Map<String, dynamic>>> getMyBookings() {
+    return _getList('/bookings/me', 'bookings', 'Riwayat booking');
+  }
+
+  static Future<List<Map<String, dynamic>>> getOwnerBookings() {
+    return _getList('/owner/bookings', 'bookings', 'Booking owner');
+  }
+
+  static Future<List<Map<String, dynamic>>> getFunGames() {
+    return _getList('/fun-games', 'games', 'Fun Game');
   }
 
   static Future<Map<String, dynamic>> payDummy(int paymentId) async {

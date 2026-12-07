@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:mobile/services/api.dart';
+import 'package:mobile/theme/app_theme.dart';
 
 class CreateCourtPage extends StatefulWidget {
   const CreateCourtPage({
@@ -43,13 +44,18 @@ class _CreateCourtPageState extends State<CreateCourtPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Tambah Court')),
+      appBar: AppBar(),
       body: SafeArea(
         child: Form(
           key: _formKey,
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
+              Text(
+                'Tambah Court',
+                style: Theme.of(context).textTheme.headlineSmall,
+              ),
+              const SizedBox(height: CourtSpacing.small),
               Text(
                 'Venue: ${widget.venueName}',
                 style: Theme.of(context).textTheme.titleMedium,

@@ -8,7 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const _expectedApiBaseUrl = String.fromEnvironment(
   'API_BASE_URL',
-  defaultValue: 'http://192.168.100.62:5000/api',
+  defaultValue: 'https://5rtjfbbz-5000.asse.devtunnels.ms/api',
 );
 
 void main() {
@@ -112,6 +112,28 @@ void main() {
       expect(payments.single['id'], 50);
     },
   );
+
+  test('booking and fun game lists use their resource endpoints', () async {
+    final client = _AuthApiClient();
+    ApiService.clientForTesting = client;
+    await ApiService.saveToken('user.jwt.token');
+
+    final myBookings = await ApiService.getMyBookings();
+    final ownerBookings = await ApiService.getOwnerBookings();
+    final games = await ApiService.getFunGames();
+
+    expect(
+      client.requests.map((request) => request.url.path),
+      containsAll([
+        '/api/bookings/me',
+        '/api/owner/bookings',
+        '/api/fun-games',
+      ]),
+    );
+    expect(myBookings, hasLength(1));
+    expect(ownerBookings, hasLength(1));
+    expect(games, hasLength(1));
+  });
 
   test('dummy payment posts to the authenticated payment endpoint', () async {
     final client = _AuthApiClient();
@@ -341,6 +363,33 @@ class _AuthApiClient extends http.BaseClient {
                   'status': 'pending',
                   'booking': {'status': 'pending'},
                 },
+              ],
+            },
+          }
+        : request.url.path == '/api/bookings/me'
+        ? {
+            'success': true,
+            'data': {
+              'bookings': [
+                {'id': 21, 'status': 'paid'},
+              ],
+            },
+          }
+        : request.url.path == '/api/owner/bookings'
+        ? {
+            'success': true,
+            'data': {
+              'bookings': [
+                {'id': 22, 'status': 'pending'},
+              ],
+            },
+          }
+        : request.url.path == '/api/fun-games'
+        ? {
+            'success': true,
+            'data': {
+              'games': [
+                {'id': 1, 'title': 'Mini Soccer'},
               ],
             },
           }
